@@ -1,7 +1,8 @@
-use bevy::prelude::*;
+use bevy::{post_process::effect_stack::Vignette, prelude::*};
 // use bevy_firefly::prelude::*;
 
 const CAMERA_DECAY_RATE: f32 = 3.5;
+pub const VIGNETTE_INTENSITY: f32 = 0.6;
 
 // Player Camera Marker Component
 #[derive(Component)]
@@ -17,7 +18,7 @@ pub fn spawn_player_camera(
     let mut projection = OrthographicProjection::default_2d();
     projection.near = -1000.0;
     projection.far = 1000.0;
-    projection.scale = 0.75; // larger number zooms out
+    projection.scale = 0.35; // larger number zooms out (0.75)
 
     // // Lighting Scheme
     // let mut lighting = FireflyConfig::default();
@@ -36,6 +37,11 @@ pub fn spawn_player_camera(
         Visibility::Visible,
         InheritedVisibility::default(),
         ViewVisibility::default(),
+        Vignette {
+            intensity: VIGNETTE_INTENSITY,
+            ..Default::default()
+        },
+
     ));
 }
 

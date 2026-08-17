@@ -8,7 +8,7 @@ pub mod player_movement_physics;
 use player_camera::*;
 
 use crate::{
-    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, shadow::Shadow}, physics, world_control::{TILE_SIZE, TileType, world_to_tile}, world_generation::PhysicalWorld, world_rendering::YSort
+    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, shadow::Shadow}, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::YSort
 };
 
 pub struct PlayerPlugin;
@@ -140,7 +140,7 @@ pub fn spawn_player(
     ));
 
     e.insert((
-        FacingDirection::DOWN,
+        FacingDirection::South,
         physics::collision::Collider::circle(0.4, 1.0),
         physics::collision::DynamicBody::new(5.0),
 
@@ -191,7 +191,7 @@ fn update_player_tile_position(
     player_query: Query<(&Transform, &mut TilePosition), With<Player>>,
 ) {
     for (transform, mut current_tile) in player_query {
-        let tile_pos = world_to_tile(transform.translation.xy());
+        let tile_pos = world_to_int_tile(transform.translation.xy());
         
         if current_tile.0 != tile_pos {
             current_tile.0 = tile_pos;

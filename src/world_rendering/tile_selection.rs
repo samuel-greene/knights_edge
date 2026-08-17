@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 use bevy_ecs_tilemap::prelude::*;
+use crate::graphics::sway::GrassSwayMaterial;
 use crate::world_generation::*;
 use crate::world_rendering::*;
 use crate::world_rendering::systems::*;
@@ -51,6 +52,7 @@ pub fn update_dual_grid_tiles(
         // Map types to the specific entities in our new RenderChunkEntities struct
         let layer_configs = [
             (render_data.grass_map, TileType::Grass),
+            (render_data.lush_grass_map, TileType::LushGrass),
             (render_data.water_map, TileType::Water),
             (render_data.sand_map,  TileType::Sand),
             (render_data.dirt_map,  TileType::Dirt),
@@ -108,7 +110,10 @@ pub fn dirty_foliage_update(
     asset_server: Res<AssetServer>,
     mut messages_in: MessageReader<DirtyFoliageUpdate>,
     mut render_world: ResMut<RenderWorld>,
-    physical_world: ResMut<PhysicalWorld>
+    physical_world: ResMut<PhysicalWorld>,
+    // --- NEW ---
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut sway_materials: ResMut<Assets<GrassSwayMaterial>>,
 ) {
     for message in messages_in.read() {
         let global_tile_pos = message.0;
@@ -123,25 +128,39 @@ pub fn dirty_foliage_update(
         // first delete old entity from renderchunk
         if chunk.is_none() {
             warn!("Found a DirtyFoliageUpdate({:?}) sent to an unrendered chunk: {:?}", global_tile_pos, chunk_pos);
-            return;
+            continue; // Changed to continue so we don't break the loop for other messages
         }
 
         let local_pos = IVec2::new(
             global_tile_pos.x.rem_euclid(CHUNK_SIZE as i32),
             global_tile_pos.y.rem_euclid(CHUNK_SIZE as i32)
         );
-        let old_foliage_entity = chunk.as_mut().unwrap().foliage.remove(&local_pos);
-        if old_foliage_entity.is_some() {
-            commands.entity(old_foliage_entity.unwrap()).despawn();
+        
+        let chunk_ref = chunk.as_mut().unwrap();
+        let old_foliage_entity = chunk_ref.foliage.remove(&local_pos);
+        if let Some(entity) = old_foliage_entity {
+            commands.entity(entity).despawn();
         }
 
         // then spawn new one and insert to the renderchunk hashmap
-        let foliage_type = physical_world.get_foliage(global_tile_pos);
-        if foliage_type.is_none() {
+        let foliage_type_opt = physical_world.get_foliage(global_tile_pos);
+        if foliage_type_opt.is_none() {
             warn!("Updating a foliage entity but there should be no foliage in that position.");
-            return;
+            continue;
         }
-        let foliage_type = foliage_type.unwrap();
-        chunk.unwrap().foliage.insert(local_pos, spawn_foliage(&mut commands, &asset_server, global_tile_pos, foliage_type));
+        
+        let foliage_type = foliage_type_opt.unwrap();
+        
+        // Pass meshes and sway_materials to spawn_foliage
+        let new_foliage = spawn_foliage(
+            &mut commands, 
+            &asset_server, 
+            &mut meshes, 
+            &mut sway_materials, 
+            global_tile_pos, 
+            foliage_type
+        );
+        
+        chunk_ref.foliage.insert(local_pos, new_foliage);
     }
 }

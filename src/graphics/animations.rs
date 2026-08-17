@@ -28,10 +28,10 @@ pub enum AnimationState {
 
 #[derive(Component, Debug)]
 pub enum FacingDirection {
-    UP,
-    DOWN,
-    LEFT,
-    RIGHT
+    North,
+    South,
+    East,
+    West
 }
 
 #[derive(Component, Clone)]
@@ -57,13 +57,13 @@ pub fn sync_facing_with_velocity(
 ) {
     for (velocity, mut facing) in &mut query {
         if velocity.moving_left() {
-            *facing = FacingDirection::LEFT;
+            *facing = FacingDirection::West;
         } else if velocity.moving_right() {
-            *facing = FacingDirection::RIGHT;
+            *facing = FacingDirection::East;
         } else if velocity.moving_up() {
-            *facing = FacingDirection::UP;
+            *facing = FacingDirection::North;
         } else if velocity.moving_down() {
-            *facing = FacingDirection::DOWN;
+            *facing = FacingDirection::South;
         }
     }
 }
@@ -97,22 +97,22 @@ pub fn animate_directional_entities(
         // Check if the entity is physically moving to avoid running animations against walls
         let target_anim = match (is_moving.0, is_sprinting.0, &facing) {
             // Running
-            (true, true, FacingDirection::LEFT) => &anim_set.run_left,
-            (true, true, FacingDirection::RIGHT) => &anim_set.run_right,
-            (true, true, FacingDirection::UP) => &anim_set.run_up,
-            (true, true, FacingDirection::DOWN) => &anim_set.run_down,
+            (true, true, FacingDirection::West) => &anim_set.run_left,
+            (true, true, FacingDirection::East) => &anim_set.run_right,
+            (true, true, FacingDirection::North) => &anim_set.run_up,
+            (true, true, FacingDirection::South) => &anim_set.run_down,
             
             // Walking
-            (true, false, FacingDirection::LEFT) => &anim_set.walk_left,
-            (true, false, FacingDirection::RIGHT) => &anim_set.walk_right,
-            (true, false, FacingDirection::UP) => &anim_set.walk_up,
-            (true, false, FacingDirection::DOWN) => &anim_set.walk_down,
+            (true, false, FacingDirection::West) => &anim_set.walk_left,
+            (true, false, FacingDirection::East) => &anim_set.walk_right,
+            (true, false, FacingDirection::North) => &anim_set.walk_up,
+            (true, false, FacingDirection::South) => &anim_set.walk_down,
             
             // Idle (Ignores run state entirely)
-            (false, _, FacingDirection::LEFT) => &anim_set.idle_left,
-            (false, _, FacingDirection::RIGHT) => &anim_set.idle_right,
-            (false, _, FacingDirection::UP) => &anim_set.idle_up,
-            (false, _, FacingDirection::DOWN) => &anim_set.idle_down,
+            (false, _, FacingDirection::West) => &anim_set.idle_left,
+            (false, _, FacingDirection::East) => &anim_set.idle_right,
+            (false, _, FacingDirection::North) => &anim_set.idle_up,
+            (false, _, FacingDirection::South) => &anim_set.idle_down,
         };
 
         if &sprite_anim.animation != target_anim {

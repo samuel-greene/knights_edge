@@ -1,4 +1,4 @@
-use bevy::{dev_tools::fps_overlay::*, prelude::*, window::PresentMode, winit::WinitSettings};
+use bevy::{prelude::*, window::PresentMode, winit::WinitSettings};
 use bevy_inspector_egui::{bevy_egui::EguiPlugin, quick::WorldInspectorPlugin};
 use bevy_spritesheet_animation::plugin::SpritesheetAnimationPlugin;
 
@@ -33,8 +33,9 @@ fn main() {
                 }),
             SpritesheetAnimationPlugin,
             EguiPlugin::default(),
-            WorldInspectorPlugin::new()
+            WorldInspectorPlugin::new(),
         ))
+        // .add_plugins(Light2dPlugin)
         .insert_resource(WinitSettings::continuous())
         .add_plugins((
             noise::NoisePlugin,
@@ -45,7 +46,7 @@ fn main() {
             world_generation::WorldGenerationPlugin,
             world_rendering::WorldRenderingPlugin,
             world_control::WorldControlPlugin,
-            debug::DebugPlugin
+            debug::DebugPlugin,
         ))
         .run();
 }

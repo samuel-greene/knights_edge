@@ -1,6 +1,6 @@
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{asset::RenderAssetUsages, mesh::Indices, prelude::*};
 use bevy_ecs_tilemap::prelude::*;
-use crate::{assets::load_random_from_asset_dir, graphics::{fade_effect::FadeNearPlayer, shadow::Shadow}, world_generation::*};
+use crate::{assets::load_random_from_asset_dir, graphics::{fade_effect::FadeNearPlayer, shadow::Shadow, sway::GrassSwayMaterial}, world_generation::*};
 use super::*;
 
 const RENDER_CHUNK_SIZE: u32 = CHUNK_SIZE * 2;
@@ -12,7 +12,10 @@ pub fn render_chunk_requests(
     mut render_world: ResMut<RenderWorld>,
     physical_world: Res<PhysicalWorld>,
     materials: Res<GlobalMaterials>,
-    mut dirty_tiles: ResMut<DirtyTiles>
+    mut dirty_tiles: ResMut<DirtyTiles>,
+    // --- NEW ---
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut sway_materials: ResMut<Assets<GrassSwayMaterial>>,
 ) {
     for request in chunk_messages.read() {
         let chunk_pos = request.0;
@@ -23,6 +26,7 @@ pub fn render_chunk_requests(
 
         // Spawn layer entities
         let grass_map = commands.spawn_empty().id();
+        let lush_grass_map = commands.spawn_empty().id();
         let water_map = commands.spawn_empty().id();
         let sand_map =  commands.spawn_empty().id();
         let dirt_map =  commands.spawn_empty().id();
@@ -32,6 +36,7 @@ pub fn render_chunk_requests(
         let mut foliage_entities: HashMap<IVec2, Entity> = HashMap::new();
 
         let mut grass_storage = TileStorage::empty(TilemapSize::new(CHUNK_SIZE, CHUNK_SIZE));
+        let mut lush_grass_storage = TileStorage::empty(TilemapSize::new(CHUNK_SIZE, CHUNK_SIZE));
         let mut water_storage = TileStorage::empty(TilemapSize::new(CHUNK_SIZE, CHUNK_SIZE));
         let mut sand_storage = TileStorage::empty(TilemapSize::new(CHUNK_SIZE, CHUNK_SIZE));
         let mut dirt_storage =  TileStorage::empty(TilemapSize::new(CHUNK_SIZE, CHUNK_SIZE));
@@ -46,6 +51,7 @@ pub fn render_chunk_requests(
                 let chunk_tile_pos = TilePos::new(x as u32, y as u32);
 
                 spawn_tile_entity(&mut commands, chunk_tile_pos, grass_map, &mut grass_storage);
+                spawn_tile_entity(&mut commands, chunk_tile_pos, lush_grass_map, &mut lush_grass_storage);
                 spawn_tile_entity(&mut commands, chunk_tile_pos, water_map, &mut water_storage);
                 spawn_tile_entity(&mut commands, chunk_tile_pos, sand_map,  &mut sand_storage);
                 spawn_tile_entity(&mut commands, chunk_tile_pos, dirt_map,  &mut dirt_storage);
@@ -55,8 +61,18 @@ pub fn render_chunk_requests(
                 dirty_tiles.0.insert(global_tile_pos);
 
                 let foliage_option = physical_world.get_foliage(global_tile_pos);
-                if foliage_option.is_some() {
-                    foliage_entities.insert(IVec2::new(x as i32, y as i32), spawn_foliage(&mut commands, &asset_server, global_tile_pos, foliage_option.unwrap()));
+                if let Some(foliage_type) = foliage_option {
+                    foliage_entities.insert(
+                        IVec2::new(x as i32, y as i32),
+                        spawn_foliage(
+                            &mut commands, 
+                            &asset_server, 
+                            &mut meshes,
+                            &mut sway_materials,
+                            global_tile_pos, 
+                            foliage_type
+                        )
+                    );
                 }
             }
         }
@@ -68,10 +84,11 @@ pub fn render_chunk_requests(
         for i in 0 .. CHUNK_SIZE {
             dirty_tiles.0.insert(global_origin + IVec2::new(-1, i as i32));
         }
-        dirty_tiles.0.insert(global_origin - IVec2::new(-1,-1));
+        dirty_tiles.0.insert(global_origin + IVec2::new(-1,-1));
 
         render_world.chunks.insert(chunk_pos, RenderChunk::new(
             grass_map,
+            lush_grass_map,
             water_map,
             sand_map,
             dirt_map,
@@ -81,7 +98,8 @@ pub fn render_chunk_requests(
         ));
 
         let layers = vec![
-            (snow_map, snow_storage,   Some(materials.snow.clone()),  "tilesets/snow_tile_set.png".to_string(),  -995),
+            (snow_map, snow_storage,   Some(materials.snow.clone()),  "tilesets/snow_tile_set.png".to_string(),  -994),
+            (lush_grass_map, lush_grass_storage, Some(materials.lush_grass.clone()), "tilesets/lush_grass_tile_set.png".to_string(), -995),
             (grass_map, grass_storage, Some(materials.grass.clone()), "tilesets/grass_tile_set.png".to_string(), -996),
             (water_map, water_storage, Some(materials.water.clone()), "tilesets/water_tile_set_masked.png".to_string(), -997),
             (sand_map,  sand_storage,  None,                          "tilesets/sand_tile_set.png".to_string(),  -998),
@@ -209,6 +227,10 @@ pub fn shader_startup(
         scale: 0.006944444, // scale (1/144)
         mask_overlay: asset_server.load("tilesets/grass_overlay.png"),
     }));
+    let lush_grass_handle = MaterialTilemapHandle::from(materials.add(BasicTileMapOverlayMaterial {
+        scale: 0.006944444, // scale (1/144)
+        mask_overlay: asset_server.load("tilesets/lush_grass_overlay.png"),
+    }));
     let water_handle = MaterialTilemapHandle::from(materials.add(BasicTileMapOverlayMaterial {
         scale: 0.006944444, // scale (1/144)
         mask_overlay: asset_server.load("tilesets/water_overlay.png"),
@@ -224,163 +246,272 @@ pub fn shader_startup(
 
     commands.insert_resource(GlobalMaterials {
         grass: grass_handle,
+        lush_grass: lush_grass_handle,
         water: water_handle,
         dirt: dirt_handle,
         snow: snow_handle
     });
 }
 
+// pub fn spawn_foliage(
+//     commands: &mut Commands,
+//     asset_server: &AssetServer,
+//     global_tile_pos: IVec2,
+//     foliage_type: FoliageType,
+// ) -> Entity {
+//     let true_position = global_tile_pos.as_vec2() * TILE_SIZE;
+
+//     let mut foliage_entity = commands.spawn((
+//         Anchor::BOTTOM_CENTER,
+//         YSort,
+//         Transform::from_xyz(true_position.x + (0.5 * TILE_SIZE), true_position.y, 0.),
+//         // bottom center of image is drawn at bottom center of tile
+//         foliage_type
+//     ));
+//     let asset;
+
+//     match foliage_type {
+//         FoliageType::BirchTree => {
+//             if let Some(path) = load_random_from_asset_dir("birch_tree", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 Shadow(Vec2::new(1.,8.)),
+//                 FadeNearPlayer,
+//             ))
+//         }
+//         FoliageType::SpruceTree => {
+//             if let Some(path) = load_random_from_asset_dir("spruce_tree", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 Shadow(Vec2::new(1.,8.)),
+//                 FadeNearPlayer
+//             ))
+//         }
+//         FoliageType::OakTree => {
+//             if let Some(path) = load_random_from_asset_dir("oak_tree", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 Shadow(Vec2::new(1.,8.)),
+//                 FadeNearPlayer
+//             ))
+//         }
+//         FoliageType::PinkFlower => {
+//             if let Some(path) = load_random_from_asset_dir("pink_flower", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 Shadow(Vec2::new(0.,7.))
+//             ))
+//         }
+//         FoliageType::TallGrass => {
+//             if let Some(path) = load_random_from_asset_dir("tall_grass", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 // Shadow(Vec2::new(1.,8.))
+//             ))
+//         }
+//         FoliageType::DeadGrass => {
+//             if let Some(path) = load_random_from_asset_dir("dead_grass", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 // Shadow(Vec2::new(0.,10.))
+//             ))
+//         }
+//         FoliageType::SmallCactus => {
+//             if let Some(path) = load_random_from_asset_dir("small_cactus", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 Shadow(Vec2::new(0.,7.))
+//             ))
+//         }
+//         FoliageType::SmallFlowers => {
+//             if let Some(path) = load_random_from_asset_dir("small_flowers", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 // Shadow(Vec2::new(0.,6.))
+//             ))
+//         }
+//         FoliageType::Stone => {
+//             if let Some(path) = load_random_from_asset_dir("stone", "png") {
+//                 asset = asset_server.load(path);
+//             } else {
+//                 asset = asset_server.load("unknown_asset.png");
+//             }
+//             foliage_entity.insert((
+//                 Sprite {
+//                     image: asset,
+//                     ..default()
+//                 },
+//                 Shadow(Vec2::new(0.,6.))
+//             ))
+//         }
+//     };
+
+//     foliage_entity.id()
+// }
+
 pub fn spawn_foliage(
     commands: &mut Commands,
     asset_server: &AssetServer,
+    meshes: &mut ResMut<Assets<Mesh>>,
+    sway_materials: &mut ResMut<Assets<GrassSwayMaterial>>,
     global_tile_pos: IVec2,
     foliage_type: FoliageType,
 ) -> Entity {
     let true_position = global_tile_pos.as_vec2() * TILE_SIZE;
 
+    // Remove Anchor::BOTTOM_CENTER, our custom mesh handles that now.
     let mut foliage_entity = commands.spawn((
-        Anchor::BOTTOM_CENTER,
         YSort,
         Transform::from_xyz(true_position.x + (0.5 * TILE_SIZE), true_position.y, 0.),
-        // bottom center of image is drawn at bottom center of tile
         foliage_type
     ));
+    
     let asset;
+    
+    // Define fallback sizes and sway params based on the foliage type
+    let size: Vec2;
+    let sway_speed: f32;
+    let sway_intensity: f32;
 
     match foliage_type {
-        FoliageType::BirchTree => {
-            if let Some(path) = load_random_from_asset_dir("birch_tree", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                Shadow(Vec2::new(1.,8.)),
-                FadeNearPlayer
-            ))
-        }
-        FoliageType::SpruceTree => {
-            if let Some(path) = load_random_from_asset_dir("spruce_tree", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                Shadow(Vec2::new(1.,8.)),
-                FadeNearPlayer
-            ))
+        FoliageType::TallGrass => {
+            asset = asset_server.load(load_random_from_asset_dir("tall_grass", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(16.0, 32.0); // Replace with your actual pixel dimensions
+            sway_speed = 3.0;             // Fast swaying
+            sway_intensity = 0.1;         // Large bend
         }
         FoliageType::OakTree => {
-            if let Some(path) = load_random_from_asset_dir("oak_tree", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                Shadow(Vec2::new(1.,8.)),
-                FadeNearPlayer
-            ))
+            asset = asset_server.load(load_random_from_asset_dir("oak_tree", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(48.0, 80.0); // Replace with your actual pixel dimensions
+            sway_speed = 1.0;             // Slow swaying
+            sway_intensity = 0.02;        // Minimal bend (stiff trunk)
+            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer));
         }
         FoliageType::PinkFlower => {
-            if let Some(path) = load_random_from_asset_dir("pink_flower", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                Shadow(Vec2::new(0.,7.))
-            ))
+            asset = asset_server.load(load_random_from_asset_dir("pink_flower", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(16.0, 16.0);
+            sway_speed = 2.5;
+            sway_intensity = 0.08;
+            foliage_entity.insert(Shadow(Vec2::new(0.,7.)));
         }
-        FoliageType::TallGrass => {
-            if let Some(path) = load_random_from_asset_dir("tall_grass", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                // Shadow(Vec2::new(1.,8.))
-            ))
+        FoliageType::BirchTree => {
+            asset = asset_server.load(load_random_from_asset_dir("birch_tree", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(48.0, 80.0); // Replace with your actual pixel dimensions
+            sway_speed = 1.0;             // Slow swaying
+            sway_intensity = 0.02;        // Minimal bend (stiff trunk)
+            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer));
+        }
+        FoliageType::SpruceTree => {
+            asset = asset_server.load(load_random_from_asset_dir("spruce_tree", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(48.0, 80.0); // Replace with your actual pixel dimensions
+            sway_speed = 1.0;             // Slow swaying
+            sway_intensity = 0.02;        // Minimal bend (stiff trunk)
+            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer));
         }
         FoliageType::DeadGrass => {
-            if let Some(path) = load_random_from_asset_dir("dead_grass", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                // Shadow(Vec2::new(0.,10.))
-            ))
+            asset = asset_server.load(load_random_from_asset_dir("dead_grass", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(16.0, 16.0); // Replace with your actual pixel dimensions
+            sway_speed = 6.5;
+            sway_intensity = 0.01;
+            foliage_entity.insert(Shadow(Vec2::new(0.,7.)));
         }
         FoliageType::SmallCactus => {
-            if let Some(path) = load_random_from_asset_dir("small_cactus", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                Shadow(Vec2::new(0.,7.))
-            ))
-        }
-        FoliageType::SmallFlowers => {
-            if let Some(path) = load_random_from_asset_dir("small_flowers", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                // Shadow(Vec2::new(0.,6.))
-            ))
+            asset = asset_server.load(load_random_from_asset_dir("small_cactus", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(16.0, 16.0); // Replace with your actual pixel dimensions
+            sway_speed = 1.2;
+            sway_intensity = 0.05;
+            foliage_entity.insert(Shadow(Vec2::new(0.,7.)));
         }
         FoliageType::Stone => {
-            if let Some(path) = load_random_from_asset_dir("stone", "png") {
-                asset = asset_server.load(path);
-            } else {
-                asset = asset_server.load("unknown_asset.png");
-            }
-            foliage_entity.insert((
-                Sprite {
-                    image: asset,
-                    ..default()
-                },
-                Shadow(Vec2::new(0.,6.))
-            ))
+            asset = asset_server.load(load_random_from_asset_dir("stone", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(16.0, 16.0); // Replace with your actual pixel dimensions
+            sway_speed = 1.2;
+            sway_intensity = 0.05;
+            foliage_entity.insert(Shadow(Vec2::new(0.,7.)));
         }
+        FoliageType::SmallFlowers => {
+            asset = asset_server.load(load_random_from_asset_dir("small_flowers", "png").unwrap_or_else(|| "unknown_asset.png".into()));
+            size = Vec2::new(16.0, 16.0); // Replace with your actual pixel dimensions
+            sway_speed = 0.2;
+            sway_intensity = 0.09;
+            // foliage_entity.insert();
+        }
+        // _ => {
+        //     asset = asset_server.load("unknown_asset.png");
+        //     size = Vec2::new(16.0, 16.0);
+        //     sway_speed = 0.0; // No sway for rocks, etc.
+        //     sway_intensity = 0.0;
+        // }
     };
+
+    // Insert the Shader Material and Mesh
+    foliage_entity.insert((
+        Mesh2d(meshes.add(create_bottom_aligned_quad(size))),
+        MeshMaterial2d(sway_materials.add(GrassSwayMaterial {
+            params: Vec4::new(sway_speed, sway_intensity, 0.0, 0.0),
+            texture: asset,
+        })),
+    ));
 
     foliage_entity.id()
 }
+
 
 // 2. System to update the Z position based on Y position
 pub fn y_sort_system(mut query: Query<&mut Transform, With<YSort>>) {
@@ -391,4 +522,33 @@ pub fn y_sort_system(mut query: Query<&mut Transform, With<YSort>>) {
         // Z indices so they are rendered on top.
         transform.translation.z = -transform.translation.y / 100.0;
     }
+}
+
+fn create_bottom_aligned_quad(size: Vec2) -> Mesh {
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    let hw = size.x / 2.0;
+    let h = size.y;
+    
+    // Bottom edge is at Y=0, Top edge is at Y=h
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![
+            [-hw, 0.0, 0.0],
+            [hw, 0.0, 0.0],
+            [hw, h, 0.0],
+            [-hw, h, 0.0],
+        ],
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4]);
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_UV_0,
+        vec![
+            [0.0, 1.0], // bottom-left
+            [1.0, 1.0], // bottom-right
+            [1.0, 0.0], // top-right
+            [0.0, 0.0], // top-left
+        ],
+    );
+    mesh.insert_indices(Indices::U32(vec![0, 1, 2, 0, 2, 3]));
+    mesh
 }

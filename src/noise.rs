@@ -34,7 +34,8 @@ impl WorldNoiseFunctions {
                 
                 let negative_1_to_1 = self.elevation_noise.get_noise_2d(dx, dy);
                 // Remap the -1..1 range data to the 0..1 range:
-                noise_data[y][x] = (negative_1_to_1 + 1.) / 2.;
+                // noise_data[y][x] = (negative_1_to_1 + 1.) / 2.;
+                noise_data[y][x] = negative_1_to_1 * 128.;
             }
         }
         noise_data
@@ -116,7 +117,7 @@ fn init_noise_resources(
     let seed = 1337;
     let mut elevation_noise = FastNoiseLite::with_seed(seed);
     elevation_noise.set_noise_type(Some(NoiseType::OpenSimplex2));
-    elevation_noise.set_frequency(Some(0.005));
+    elevation_noise.set_frequency(Some(0.001));
 
     elevation_noise.set_fractal_type(Some(FractalType::FBm));
     elevation_noise.set_fractal_octaves(Some(5));

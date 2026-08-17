@@ -3,8 +3,8 @@ use crate::{noise::{WorldNoiseFunctions, white_noise_2d}, player::Player, world_
 
 // const GEN_DIST: i32 = 3;
 
-const SEA_LEVEL: f32 = 0.45;
-const BACK_SHORE: f32 = 0.50;
+const SEA_LEVEL: f32 = 45.;
+const BACK_SHORE: f32 = 50.;
 
 // Non system helper function
 fn generate_chunk(
@@ -22,7 +22,7 @@ fn generate_chunk(
 
     let mut tile_data = [[TileType::Water; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE];
     let mut foliage_data = [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE];
-    let mut biome_data = [[BiomeType::Ocean; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE]; // <-- NEW
+    let mut biome_data = [[BiomeType::Ocean; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE];
     
     
     for x in 0..CHUNK_SIZE_USIZE {
@@ -65,7 +65,11 @@ fn generate_chunk(
                     }
                 }
                 BiomeType::Plains => {
-                    tile_data[y][x] = TileType::Grass;
+                    if (height_value * 120.).floor() % 5. == 0. {
+                        tile_data[y][x] = TileType::LushGrass;
+                    } else {
+                        tile_data[y][x] = TileType::Grass;
+                    }
                     if foliage_noise > 0.95 {
                         foliage_data[y][x] = Some(FoliageType::PinkFlower);
                     } else if foliage_noise > 0.90 {
@@ -75,7 +79,11 @@ fn generate_chunk(
                     }
                 }
                 BiomeType::Forest => {
-                    tile_data[y][x] = TileType::Grass;
+                    if (height_value * 80.).floor() % 5. == 0. {
+                        tile_data[y][x] = TileType::LushGrass;
+                    } else {
+                        tile_data[y][x] = TileType::Grass;
+                    }
                     if foliage_noise > 0.95 {
                         foliage_data[y][x] = Some(FoliageType::PinkFlower);
                     } else if foliage_noise > 0.88 {
@@ -113,6 +121,22 @@ fn generate_chunk(
                     if foliage_noise > 0.95 {
                         foliage_data[y][x] = Some(FoliageType::Stone);
                     }
+                } if dirt_patch_value <= 0.3 && biome == BiomeType::Forest {
+                    tile_data[y][x] = TileType::LushGrass;
+                    
+                    // Clear base biome foliage (like tall grass) to replace with rocks
+                    foliage_data[y][x] = None; 
+                    
+                    // Your original stone foliage logic
+                    if foliage_noise > 0.80 {
+                        foliage_data[y][x] = Some(FoliageType::TallGrass);
+                    } else if foliage_noise > 0.76 {
+                        foliage_data[y][x] = Some(FoliageType::PinkFlower);
+                    } else if foliage_noise > 0.73 {
+                        foliage_data[y][x] = Some(if coin_flip(x as i32,y as i32) {FoliageType::BirchTree} else {FoliageType::OakTree});
+                    } else if foliage_noise > 0.68 {
+                        foliage_data[y][x] = Some(FoliageType::SmallFlowers);
+                    }
                 }
 
                 // --- MICRO-FEATURE: Rivers ---
@@ -128,6 +152,7 @@ fn generate_chunk(
     }
     
     let chunk = Chunk {
+        elevation: height_data,
         tiles: tile_data,
         foliage: foliage_data,
         biomes: biome_data

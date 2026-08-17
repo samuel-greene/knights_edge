@@ -14,7 +14,6 @@ pub fn fade_sprites_near_player_system(
     mut sprite_query: Query<(&mut Sprite, &Transform), With<FadeNearPlayer>>,
     images: Res<Assets<Image>>,
 ) {
-    // Note: Used .get_single() here so it properly returns a Result to match with Ok()
     let Ok((player_transform, sight)) = player_query.single() else {
         info!("No player found (or multiple players)!");
         return; 

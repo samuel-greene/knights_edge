@@ -51,6 +51,7 @@ pub struct DirtyFoliageUpdate(pub IVec2);
 
 pub struct RenderChunk {
     grass_map: Entity,
+    lush_grass_map: Entity,
     water_map: Entity,
     sand_map: Entity,
     dirt_map: Entity,
@@ -59,11 +60,12 @@ pub struct RenderChunk {
     foliage: HashMap<IVec2, Entity>
 }
 impl RenderChunk {
-    fn new(grass_map: Entity, water_map: Entity, sand_map: Entity, dirt_map: Entity, stone_map: Entity, snow_map: Entity, foliage: HashMap<IVec2, Entity>) -> Self {
-        Self { grass_map, water_map, sand_map, dirt_map, stone_map, snow_map, foliage }
+    fn new(grass_map: Entity, lush_grass_map: Entity, water_map: Entity, sand_map: Entity, dirt_map: Entity, stone_map: Entity, snow_map: Entity, foliage: HashMap<IVec2, Entity>) -> Self {
+        Self { grass_map, lush_grass_map, water_map, sand_map, dirt_map, stone_map, snow_map, foliage }
     }
     fn despawn_all(&mut self, commands: &mut Commands) {
         commands.entity(self.grass_map).despawn();
+        commands.entity(self.lush_grass_map).despawn();
         commands.entity(self.water_map).despawn();
         commands.entity(self.sand_map).despawn();
         commands.entity(self.dirt_map).despawn();
@@ -92,6 +94,7 @@ pub struct DirtyTiles(pub HashSet<IVec2>);
 #[derive(Resource, Default)]
 pub struct GlobalMaterials {
     pub grass: MaterialTilemapHandle<BasicTileMapOverlayMaterial>,
+    pub lush_grass: MaterialTilemapHandle<BasicTileMapOverlayMaterial>,
     pub water: MaterialTilemapHandle<BasicTileMapOverlayMaterial>,
     pub dirt: MaterialTilemapHandle<BasicTileMapOverlayMaterial>,
     pub snow: MaterialTilemapHandle<BasicTileMapOverlayMaterial>

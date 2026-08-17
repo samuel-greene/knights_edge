@@ -74,8 +74,11 @@ fn execute_foliage_changes(
 }
 
 // Helpers
+pub fn world_to_tile(pos: Vec2) -> Vec2 {
+    pos / TILE_SIZE
+}
 
-pub fn world_to_tile(pos: Vec2) -> IVec2 {
+pub fn world_to_int_tile(pos: Vec2) -> IVec2 {
     IVec2::new(
         (pos.x / TILE_SIZE).floor() as i32,
         (pos.y / TILE_SIZE).floor() as i32,
