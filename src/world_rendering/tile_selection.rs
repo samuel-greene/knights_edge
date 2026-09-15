@@ -33,23 +33,17 @@ pub fn update_dual_grid_tiles(
     storage_query: Query<&TileStorage>,
     mut texture_query: Query<&mut TileTextureIndex>,
 ) {
-    // .retain() evaluates each tile: returning 'true' keeps it in the set, 'false' removes it.
-    // info!("dirty_tile_count: {:?}", dirty_tiles.0.len());
     dirty_tiles.0.retain(|&pos| {
-        // Calculate which chunk this tile belongs to
         let chunk_pos = IVec2::new(
             (pos.x as f32 / CHUNK_SIZE as f32).floor() as i32,
             (pos.y as f32 / CHUNK_SIZE as f32).floor() as i32,
         );
 
+        // 1. Is the chunk mapped yet? If not, keep dirty and wait for next frame.
         let Some(render_data) = render_world.chunks.get(&chunk_pos) else { 
-            // NO RENDER DATA: 
-            // Keep the tile in dirty_tiles if it has physical data, discard otherwise.
-            // return physical_world.get_tile(pos).is_some();
-            return false
+            return true; // <--- Return TRUE to keep it dirty
         };
 
-        // Map types to the specific entities in our new RenderChunkEntities struct
         let layer_configs = [
             (render_data.grass_map, TileType::Grass),
             (render_data.lush_grass_map, TileType::LushGrass),
@@ -60,8 +54,17 @@ pub fn update_dual_grid_tiles(
             (render_data.snow_map,  TileType::Snow),
         ];
 
+        // 2. Are all the TileStorage components physically in the ECS yet?
+        // (Commands take a frame to flush, so we must wait if they aren't)
+        for (layer_entity, _) in layer_configs.iter() {
+            if storage_query.get(*layer_entity).is_err() {
+                return true; // <--- Return TRUE to keep it dirty
+            }
+        }
+
+        // 3. We have everything we need, it is now safe to process the tiles!
         for (layer_entity, layer_type) in layer_configs {
-            let Ok(storage) = storage_query.get(layer_entity) else { continue };
+            let storage = storage_query.get(layer_entity).unwrap(); // Safe due to check above
             
             let local_pos = TilePos::new(
                 pos.x.rem_euclid(CHUNK_SIZE as i32) as u32,
@@ -84,8 +87,7 @@ pub fn update_dual_grid_tiles(
             }
         }
 
-        // We successfully processed this tile (or intentionally skipped its layers), 
-        // so we remove it from the dirty_tiles set.
+        // 4. Successfully updated textures, now we can remove it from dirty tiles
         false
     });
 }
@@ -111,9 +113,9 @@ pub fn dirty_foliage_update(
     mut messages_in: MessageReader<DirtyFoliageUpdate>,
     mut render_world: ResMut<RenderWorld>,
     physical_world: ResMut<PhysicalWorld>,
-    // --- NEW ---
     mut meshes: ResMut<Assets<Mesh>>,
     mut sway_materials: ResMut<Assets<GrassSwayMaterial>>,
+    mut foliage_cache: ResMut<FoliageAssets>, // <--- NEW: Inject the cache
 ) {
     for message in messages_in.read() {
         let global_tile_pos = message.0;
@@ -128,7 +130,7 @@ pub fn dirty_foliage_update(
         // first delete old entity from renderchunk
         if chunk.is_none() {
             warn!("Found a DirtyFoliageUpdate({:?}) sent to an unrendered chunk: {:?}", global_tile_pos, chunk_pos);
-            continue; // Changed to continue so we don't break the loop for other messages
+            continue; 
         }
 
         let local_pos = IVec2::new(
@@ -151,12 +153,13 @@ pub fn dirty_foliage_update(
         
         let foliage_type = foliage_type_opt.unwrap();
         
-        // Pass meshes and sway_materials to spawn_foliage
+        // Pass meshes, sway_materials, and the cache to spawn_foliage
         let new_foliage = spawn_foliage(
             &mut commands, 
             &asset_server, 
             &mut meshes, 
             &mut sway_materials, 
+            &mut foliage_cache, // <--- NEW: Pass it down
             global_tile_pos, 
             foliage_type
         );

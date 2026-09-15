@@ -1,5 +1,6 @@
 use bevy::{audio, prelude::*, sprite::Anchor};
 use bevy_spritesheet_animation::prelude::*;
+use bevy_light_2d::prelude::*;
 
 pub mod player_camera;
 pub mod player_ui;
@@ -8,7 +9,7 @@ pub mod player_movement_physics;
 use player_camera::*;
 
 use crate::{
-    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, shadow::Shadow}, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::YSort
+    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, shadow::Shadow}, inventory::Inventory, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::YSort
 };
 
 pub struct PlayerPlugin;
@@ -40,6 +41,7 @@ impl Plugin for PlayerPlugin {
             )
             .add_systems(Update, (
                 player_camera::update_camera,
+                player_camera::handle_camera_zoom,
                 update_running_sounds,
                 update_player_tile_position,
                 update_player_standing_on,
@@ -151,7 +153,9 @@ pub fn spawn_player(
         IsSprinting(false),
         IsMoving(false),
         // abilities::BoostCooldown(0.0),
-        Sight { distance: 4.5 }
+        Sight { distance: 4.5 },
+        Inventory::default().with_capacity(10),
+        // Equipment::default()
     ));
 
     spawn_player_camera(commands);

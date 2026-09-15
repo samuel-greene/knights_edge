@@ -1,5 +1,6 @@
 use bevy::{prelude::*, window::PresentMode, winit::WinitSettings};
 use bevy_inspector_egui::{bevy_egui::EguiPlugin, quick::WorldInspectorPlugin};
+use bevy_light_2d::plugin::Light2dPlugin;
 use bevy_spritesheet_animation::plugin::SpritesheetAnimationPlugin;
 
 mod world_generation;
@@ -11,6 +12,9 @@ mod noise;
 mod physics;
 mod world_control;
 mod debug;
+mod tile_entities;
+mod inventory;
+mod minimap;
 
 use graphics::*;
 
@@ -33,7 +37,8 @@ fn main() {
                 }),
             SpritesheetAnimationPlugin,
             EguiPlugin::default(),
-            WorldInspectorPlugin::new(),
+            // WorldInspectorPlugin::new(),
+            Light2dPlugin
         ))
         // .add_plugins(Light2dPlugin)
         .insert_resource(WinitSettings::continuous())
@@ -47,6 +52,9 @@ fn main() {
             world_rendering::WorldRenderingPlugin,
             world_control::WorldControlPlugin,
             debug::DebugPlugin,
+            tile_entities::TileEntityPlugin,
+            inventory::InventoryPlugin,
+            minimap::MinimapPlugin
         ))
         .run();
 }

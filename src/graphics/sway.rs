@@ -3,7 +3,8 @@ use bevy::{prelude::*, render::render_resource::AsBindGroup, shader::ShaderRef, 
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct GrassSwayMaterial {
-    // We pack speed and intensity into the X and Y components of a Vec4
+    // We pack speed and intensity into the X, Y, and Z components. 
+    // The W component (alpha_override) is used for fade effects.
     #[uniform(0)]
     pub params: Vec4, 
     
@@ -18,6 +19,6 @@ impl Material2d for GrassSwayMaterial {
     }
     
     fn alpha_mode(&self) -> AlphaMode2d {
-        AlphaMode2d::Mask(0.05)
+        AlphaMode2d::Blend
     }
 }

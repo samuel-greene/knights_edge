@@ -27,9 +27,12 @@ impl WorldNoiseFunctions {
         // Sample noise pixels
         for x in 0..CHUNK_SIZE_USIZE {
             for y in 0..CHUNK_SIZE_USIZE {
+                let offset_x = (self.seed.wrapping_mul(1619) % 100000) as f32;
+                let offset_y = (self.seed.wrapping_mul(31337) % 100000) as f32;
+
+                let global_x = chunk_coord.x as f32 * CHUNK_SIZE as f32 + x as f32 + offset_x;
+                let global_y = chunk_coord.y as f32 * CHUNK_SIZE as f32 + y as f32 + offset_y;
                 // Domain warp
-                let global_x = chunk_coord.x as f32 * CHUNK_SIZE as f32 + x as f32;
-                let global_y = chunk_coord.y as f32 * CHUNK_SIZE as f32 + y as f32;
                 let (dx, dy) = self.elevation_noise.domain_warp_2d(global_x, global_y);
                 
                 let negative_1_to_1 = self.elevation_noise.get_noise_2d(dx, dy);
@@ -114,7 +117,7 @@ impl WorldNoiseFunctions {
 fn init_noise_resources(
     mut commands: Commands
 ) {
-    let seed = 1337;
+    let seed = 1000;
     let mut elevation_noise = FastNoiseLite::with_seed(seed);
     elevation_noise.set_noise_type(Some(NoiseType::OpenSimplex2));
     elevation_noise.set_frequency(Some(0.001));

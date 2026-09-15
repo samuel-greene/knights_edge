@@ -17,6 +17,7 @@ impl Plugin for WorldRenderingPlugin {
             .init_resource::<GlobalMaterials>()
             .init_resource::<RenderWorld>()
             .init_resource::<DirtyTiles>()
+            .init_resource::<FoliageAssets>()
 
             .add_message::<RenderChunkRequest>()
             .add_message::<DirtyTileUpdate>()
@@ -39,6 +40,8 @@ impl Plugin for WorldRenderingPlugin {
 }
 
 use std::collections::{HashMap, HashSet};
+
+use crate::world_rendering::systems::FoliageAssets;
 
 #[derive(Message)] // Use Event for modern Bevy instead of Message if applicable
 pub struct RenderChunkRequest(pub IVec2);

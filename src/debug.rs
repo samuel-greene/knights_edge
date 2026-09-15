@@ -1,6 +1,5 @@
 use bevy::{
     dev_tools::fps_overlay::*, 
-    ecs::world, // Note: You might be able to remove this if unused
     post_process::effect_stack::Vignette, 
     prelude::*
 };
@@ -32,7 +31,7 @@ impl Plugin for DebugPlugin {
                     },
                 },
             })
-            .insert_resource(DisplayMode::Debug)
+            .insert_resource(DisplayMode::Normal)
             .add_systems(Startup, debug_init)
             .add_systems(Update, (
                 debug_camera_view,
@@ -91,14 +90,14 @@ fn debug_init(mut commands: Commands) {
     commands.spawn((
         Text::new("Debug Menu Not Updating"),
         TextLayout {
-            justify: Justify::Right,
+            justify: Justify::Left,
             ..default()
         },
         // This pins the UI element to the top right of the screen
         Node {
             position_type: PositionType::Absolute,
-            top: px(12.),
-            right: px(12.),
+            top: px(158.),
+            left: px(12.),
             ..default()
         },
         DebugInfoText
@@ -129,12 +128,14 @@ fn update_debug_info(
             Biome: {:?}\n\
             Facing: {:?}\n\
             Elevation: {:?}\n\
+            Foliage: {:?}\n\
             ",
             exact_world_pos.x, exact_world_pos.y,
             bevy_pos.x, bevy_pos.y, bevy_pos.z,
             world.get_biome(tile_pos),
             facing,
-            world.get_elevation(tile_pos)
+            world.get_elevation(tile_pos),
+            world.get_foliage(tile_pos)
         );
     }
 }

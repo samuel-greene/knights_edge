@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 mod systems;
 
@@ -28,7 +28,7 @@ pub enum TileType {
     Sand,
     Dirt,
     Stone,
-    Snow
+    Snow,
 }
 
 #[derive(Component, Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +37,7 @@ pub enum FoliageType {
     OakTree,
     SpruceTree,
     PinkFlower,
+    Dandelion,
     SmallCactus,
     SmallFlowers,
     TallGrass,
@@ -59,12 +60,12 @@ pub struct Chunk {
     pub elevation: [[f32; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
     pub tiles: [[TileType; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
     pub foliage: [[Option<FoliageType>; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
-    pub biomes: [[BiomeType; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+    pub biome: [[BiomeType; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
 }
 
 #[derive(Resource, Default)]
 pub struct PhysicalWorld {
-    chunks: HashMap<IVec2, Chunk>
+    chunks: HashMap<IVec2, Chunk>,
 }
 impl PhysicalWorld {
     pub fn iter_chunks(&self) -> &HashMap<IVec2, Chunk> {
@@ -81,80 +82,100 @@ impl PhysicalWorld {
     }
     /// Removes foliage at the specified tile
     pub fn remove_foliage(&mut self, tile_pos: IVec2) {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+
         if let Some(chunk_data) = self.chunks.get_mut(&chunk) {
             chunk_data.foliage[local.y as usize][local.x as usize] = None;
         }
     }
     pub fn get_foliage(&self, tile_pos: IVec2) -> Option<FoliageType> {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        self.chunks.get(&chunk).map(|c| c.foliage[local.y as usize][local.x as usize]) ?
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        self.chunks
+            .get(&chunk)
+            .map(|c| c.foliage[local.y as usize][local.x as usize])?
     }
     pub fn set_foliage(&mut self, tile_pos: IVec2, foliage_type: FoliageType) {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+
         // Safely attempt to get a mutable reference to the target chunk
         if let Some(chunk_data) = self.chunks.get_mut(&chunk) {
             chunk_data.foliage[local.y as usize][local.x as usize] = Some(foliage_type);
         } else {
-            warn!("Attemping to set foliage: {:?} at: {:?} into an unloaded chunk at: {:?}", foliage_type, local, chunk)
+            warn!(
+                "Attemping to set foliage: {:?} at: {:?} into an unloaded chunk at: {:?}",
+                foliage_type, local, chunk
+            )
         }
     }
     pub fn get_tile(&self, tile_pos: IVec2) -> Option<TileType> {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        self.chunks.get(&chunk).map(|c| c.tiles[local.y as usize][local.x as usize])
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        self.chunks
+            .get(&chunk)
+            .map(|c| c.tiles[local.y as usize][local.x as usize])
     }
     pub fn set_tile(&mut self, tile_pos: IVec2, tile_type: TileType) {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+
         // Safely attempt to get a mutable reference to the target chunk
         if let Some(chunk_data) = self.chunks.get_mut(&chunk) {
             chunk_data.tiles[local.y as usize][local.x as usize] = tile_type;
         } else {
-            warn!("Attemping to set tile: {:?} at: {:?} of an unloaded chunk at: {:?}", tile_type, local, chunk)
+            warn!(
+                "Attemping to set tile: {:?} at: {:?} of an unloaded chunk at: {:?}",
+                tile_type, local, chunk
+            )
         }
     }
     /// Gets the biome type at the specified tile position.
     pub fn get_biome(&self, tile_pos: IVec2) -> Option<BiomeType> {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        self.chunks.get(&chunk).map(|c| c.biomes[local.y as usize][local.x as usize])
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        self.chunks
+            .get(&chunk)
+            .map(|c| c.biome[local.y as usize][local.x as usize])
     }
 
     /// Sets the biome type at the specified tile position.
     pub fn set_biome(&mut self, tile_pos: IVec2, biome_type: BiomeType) {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+
         if let Some(chunk_data) = self.chunks.get_mut(&chunk) {
-            chunk_data.biomes[local.y as usize][local.x as usize] = biome_type;
+            chunk_data.biome[local.y as usize][local.x as usize] = biome_type;
         } else {
-            warn!("Attempting to set biome: {:?} at: {:?} of an unloaded chunk at: {:?}", biome_type, local, chunk);
+            warn!(
+                "Attempting to set biome: {:?} at: {:?} of an unloaded chunk at: {:?}",
+                biome_type, local, chunk
+            );
         }
     }
 
     /// Gets the elevation at the specified tile position.
     pub fn get_elevation(&self, tile_pos: IVec2) -> Option<f32> {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        self.chunks.get(&chunk).map(|c| c.elevation[local.y as usize][local.x as usize])
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        self.chunks
+            .get(&chunk)
+            .map(|c| c.elevation[local.y as usize][local.x as usize])
     }
 
     /// Sets the elevation at the specified tile position.
     pub fn set_elevation(&mut self, tile_pos: IVec2, elevation: f32) {
-        let chunk  = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        let local  = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
-        
+        let chunk = tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let local = tile_pos.rem_euclid(IVec2::splat(CHUNK_SIZE as i32));
+
         if let Some(chunk_data) = self.chunks.get_mut(&chunk) {
             chunk_data.elevation[local.y as usize][local.x as usize] = elevation;
         } else {
-            warn!("Attempting to set elevation: {:?} at: {:?} of an unloaded chunk at: {:?}", elevation, local, chunk);
+            warn!(
+                "Attempting to set elevation: {:?} at: {:?} of an unloaded chunk at: {:?}",
+                elevation, local, chunk
+            );
         }
     }
 
@@ -191,11 +212,11 @@ impl PhysicalWorld {
         closest_pos
     }
 
-    /// Similar to the foliage check, but for tile types. 
+    /// Similar to the foliage check, but for tile types.
     pub fn get_closest_tile_of_type(
         &self,
         start_pos: IVec2,
-        target_type: TileType, 
+        target_type: TileType,
         max_radius: i32,
     ) -> Option<IVec2> {
         let mut closest_pos = None;
@@ -224,15 +245,26 @@ impl PhysicalWorld {
     }
 }
 
+/// Entities spawned as part of procedural chunk generation, keyed by their owner chunk.
+/// Keeping this ownership lets the streaming system remove them with the chunk.
+#[derive(Resource, Default)]
+pub struct GeneratedChunkEntities {
+    pub entities: HashMap<IVec2, Vec<Entity>>,
+}
+
 pub struct WorldGenerationPlugin;
 
 impl Plugin for WorldGenerationPlugin {
     fn build(&self, app: &mut App) {
-        app
-            .insert_resource(PhysicalWorld::default())
-            .add_systems(Update, (
-                systems::generate_chunks_around_player,
-            ).chain())
-        ;
+        app.insert_resource(PhysicalWorld::default())
+            .init_resource::<GeneratedChunkEntities>()
+            .add_systems(
+                Update,
+                (
+                    systems::generate_chunks_around_player,
+                    systems::cleanup_distant_physical_chunks,
+                )
+                    .chain(),
+            );
     }
 }
