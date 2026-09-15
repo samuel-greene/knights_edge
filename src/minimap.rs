@@ -3,7 +3,7 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages},
 };
-use crate::{world_control::TILE_SIZE, world_generation::{CHUNK_SIZE, FoliageType, PhysicalWorld, TileType, Chunk}};
+use crate::{world_control::world_to_int_tile, world_generation::{CHUNK_SIZE, PhysicalWorld, TileType, Chunk}};
 
 const MINIMAP_SIZE: u32 = 256;     // Minimap texture resolution (256x256 pixels)
 const TILES_PER_PIXEL: i32 = 2;    // Scale factor: 1 = 256 tiles, 2 = 512 tiles, 4 = 1024 tiles across
@@ -79,7 +79,7 @@ fn update_minimap_texture(
     let data_buffer = image.data.as_mut().unwrap();
 
     let player_pos = player_transform.translation.truncate();
-    let player_tile = (player_pos / TILE_SIZE).as_ivec2();
+    let player_tile = world_to_int_tile(player_pos);
     let half_map = (MINIMAP_SIZE / 2) as i32;
 
     let mut cached_chunk_pos = IVec2::MAX;

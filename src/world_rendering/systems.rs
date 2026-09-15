@@ -2,7 +2,7 @@ use bevy::{asset::RenderAssetUsages, mesh::Indices, prelude::*};
 use bevy_ecs_tilemap::prelude::*;
 use bevy_light_2d::prelude::*;
 use std::collections::HashMap;
-use crate::{assets::load_random_from_asset_dir, graphics::{fade_effect::FadeNearPlayer, shadow::Shadow, sway::GrassSwayMaterial}, player::player_camera::PlayerCamera, world_generation::*};
+use crate::{assets::load_random_from_asset_dir, graphics::{fade_effect::FadeNearPlayer, shadow::Shadow, sway::GrassSwayMaterial}, player::player_camera::PlayerCamera, world_control::world_to_chunk, world_generation::*};
 use super::*;
 
 const RENDER_CHUNK_SIZE: u32 = CHUNK_SIZE * 2;
@@ -187,8 +187,7 @@ pub fn cleanup_distant_chunks(
     player_query: Query<&Transform, With<PlayerCamera>>, 
 ) {
     let Ok(player_transform) = player_query.single() else { return };
-    let player_pos = player_transform.translation.truncate();
-    let player_chunk = (player_pos / (CHUNK_SIZE as f32 * TILE_SIZE)).as_ivec2();
+    let player_chunk = world_to_chunk(player_transform.translation.truncate());
     
     let render_distance = 3; // Adjust based on screen size
 
@@ -211,9 +210,7 @@ pub fn render_nearby_chunks(
 ) {
     let Ok(player_transform) = player_query.single() else { return };
     
-    let player_pos = player_transform.translation.truncate();
-    let chunk_unit = CHUNK_SIZE as f32 * TILE_SIZE;
-    let player_chunk = (player_pos / chunk_unit).as_ivec2();
+    let player_chunk = world_to_chunk(player_transform.translation.truncate());
     
     for x in -3..3 {
         for y in -3..2 {

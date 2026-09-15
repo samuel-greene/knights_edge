@@ -85,6 +85,12 @@ pub fn world_to_int_tile(pos: Vec2) -> IVec2 {
     )
 }
 
+/// Converts a world-space position to its owning chunk using floor-based tile math.
+/// This remains correct for positions west or south of the origin.
+pub fn world_to_chunk(pos: Vec2) -> IVec2 {
+    world_to_int_tile(pos).div_euclid(IVec2::splat(CHUNK_SIZE as i32))
+}
+
 pub fn tile_to_world(tile: IVec2) -> Vec2 {
     // Multiplies by 16 and adds 8.0 to target the exact center of the pixel-art tile
     Vec2::new(

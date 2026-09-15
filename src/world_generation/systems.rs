@@ -2,11 +2,11 @@ use crate::{
     noise::{white_noise_2d, WorldNoiseFunctions},
     player::Player,
     tile_entities::TorchBundle,
+    world_control::world_to_chunk,
     world_generation::{
         BiomeType, Chunk, FoliageType, GeneratedChunkEntities, PhysicalWorld, TileType, CHUNK_SIZE,
         CHUNK_SIZE_USIZE,
     },
-    world_rendering::TILE_SIZE,
 };
 use bevy::prelude::*;
 
@@ -215,11 +215,6 @@ fn determine_biome(elevation: f32, temperature: f32, moisture: f32) -> BiomeType
     }
 }
 
-fn world_pos_to_chunk_coord(world_pos: Vec2) -> IVec2 {
-    let chunk_width = CHUNK_SIZE as f32 * TILE_SIZE;
-    (world_pos / chunk_width).floor().as_ivec2()
-}
-
 pub fn generate_chunks_around_player(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -232,7 +227,7 @@ pub fn generate_chunks_around_player(
     let Ok(transform) = player_query.single() else {
         return;
     };
-    let player_chunk_coord = world_pos_to_chunk_coord(transform.translation().xy());
+    let player_chunk_coord = world_to_chunk(transform.translation().xy());
 
     let mut candidates = (-GENERATION_RADIUS..=GENERATION_RADIUS)
         .flat_map(|y| (-GENERATION_RADIUS..=GENERATION_RADIUS).map(move |x| IVec2::new(x, y)))
@@ -271,7 +266,7 @@ pub fn cleanup_distant_physical_chunks(
     let Ok(transform) = player_query.single() else {
         return;
     };
-    let player_chunk = world_pos_to_chunk_coord(transform.translation().xy());
+    let player_chunk = world_to_chunk(transform.translation().xy());
 
     let chunks_to_remove = world_data
         .iter_chunks()

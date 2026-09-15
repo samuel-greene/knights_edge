@@ -34,10 +34,7 @@ pub fn update_dual_grid_tiles(
     mut texture_query: Query<&mut TileTextureIndex>,
 ) {
     dirty_tiles.0.retain(|&pos| {
-        let chunk_pos = IVec2::new(
-            (pos.x as f32 / CHUNK_SIZE as f32).floor() as i32,
-            (pos.y as f32 / CHUNK_SIZE as f32).floor() as i32,
-        );
+        let chunk_pos = pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
 
         // 1. Is the chunk mapped yet? If not, keep dirty and wait for next frame.
         let Some(render_data) = render_world.chunks.get(&chunk_pos) else { 
@@ -121,10 +118,7 @@ pub fn dirty_foliage_update(
         let global_tile_pos = message.0;
 
         // Calculate which chunk this tile belongs to
-        let chunk_pos = IVec2::new(
-            (global_tile_pos.x as f32 / CHUNK_SIZE as f32).floor() as i32,
-            (global_tile_pos.y as f32 / CHUNK_SIZE as f32).floor() as i32,
-        );
+        let chunk_pos = global_tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
 
         let mut chunk = render_world.chunks.get_mut(&chunk_pos);
         // first delete old entity from renderchunk
