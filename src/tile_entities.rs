@@ -88,22 +88,25 @@ fn handle_interaction_input(
 pub fn toggle_torches(
     mut events: MessageReader<TriggerInteractionEvent>,
     mut torches: Query<(&mut Torch, &mut PointLight2d, &mut Sprite)>,
-    asset_server: Res<AssetServer>
+    asset_server: Res<AssetServer>,
+    mut notification: ResMut<crate::inventory::ActionNotification>,
 ) {
     for ev in events.read() {
         if let Ok((mut torch, mut light, mut sprite)) = torches.get_mut(ev.entity) {
             torch.lit = !torch.lit;
             (sprite.image, light.intensity) = if torch.lit {
+                notification.notify("Lit Torch ('E' to toggle)");
                 (
                     asset_server.load("textures/torch/torch.png"),
                     3.0
                 )
             } else {
+                notification.notify("Extinguished Torch ('E' to toggle)");
                 (
                     asset_server.load("textures/torch/torch_unlit.png"),
                     0.0
                 )
-            }
+            };
         }
     }
 }
@@ -134,7 +137,7 @@ impl TorchBundle {
             transform: Transform::from_translation(world_pos.extend(1.0)),
             visibility: Visibility::Inherited,
             light: PointLight2d {
-                intensity: if lit {3.0} else {0.0},
+                intensity: if lit { 3.0 } else { 0.0 },
                 radius: 120.0,
                 falloff: 1.5,
                 cast_shadows: true,
@@ -142,22 +145,25 @@ impl TorchBundle {
                 ..default()
             },
             sprite: Sprite {
-                image: asset_server.load("textures/torch/torch_unlit.png"),
+                image: if lit {
+                    asset_server.load("textures/torch/torch.png")
+                } else {
+                    asset_server.load("textures/torch/torch_unlit.png")
+                },
                 ..default()
             },
             y_sort: YSort,
             anchor: Anchor::BOTTOM_CENTER,
             no_culling: NoFrustumCulling,
-            shadow: Shadow(Vec2::new(0.0,7.0))
+            shadow: Shadow(Vec2::new(0.0, 7.0)),
         }
     }
 }
 
 fn setup_demo_tile_entities(
     mut commands: Commands,
-    asset_server: Res<AssetServer>
+    asset_server: Res<AssetServer>,
 ) {
-    // Single line spawn
-    // commands.spawn(TorchBundle::new(IVec2::new(3, 3), true, &asset_server));
-    // commands.spawn(TorchBundle::new(IVec2::new(5, 3), false, &asset_server));
+    commands.spawn(TorchBundle::new(IVec2::new(3, 3), true, &asset_server));
+    commands.spawn(TorchBundle::new(IVec2::new(5, 3), false, &asset_server));
 }

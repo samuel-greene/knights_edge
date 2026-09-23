@@ -118,8 +118,7 @@ fn generate_chunk(
                     tile_data[y][x] = TileType::Snow; // Replace with a Snow tile type later
                     if foliage_noise > 0.98 {
                         foliage_data[y][x] = Some(FoliageType::SpruceTree);
-                    }
-                    if foliage_noise > 0.96 {
+                    } else if foliage_noise > 0.96 {
                         foliage_data[y][x] = Some(FoliageType::Stone);
                     } else if foliage_noise > 0.93 {
                         foliage_data[y][x] = Some(FoliageType::DeadGrass);

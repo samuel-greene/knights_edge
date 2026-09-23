@@ -1,6 +1,4 @@
 use bevy::prelude::*;
-use crate::physics::collision::DynamicBody;
-pub mod collision;
 
 pub struct PhysicsPlugin;
 
@@ -10,11 +8,10 @@ impl Plugin for PhysicsPlugin {
             .init_resource::<DidFixedTimestepRunThisFrame>()
             .add_systems(PreUpdate, (clear_fixed_timestep_flag, initialize_physics_objects))
             .add_systems(FixedPreUpdate, set_fixed_time_step_flag)
-            .add_systems(FixedUpdate, (advance_physics, collision::resolve_static_collisions, collision::resolve_dynamic_collisions).chain())
+            .add_systems(FixedUpdate, (advance_physics, apply_damping).chain())
             .add_systems(
                 RunFixedMainLoop,
                 (
-                    (apply_damping).chain().in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
                     (interpolate_rendered_transform).chain().in_set(RunFixedMainLoopSystems::AfterFixedMainLoop),
                 ),
             );
@@ -54,15 +51,9 @@ fn advance_physics(
         &mut PhysicalTranslation,
         &mut PreviousPhysicalTranslation,
         &mut Velocity,
-        &mut DynamicBody
     )>,
 ) {
-    for (mut current_physical_translation, mut previous_physical_translation, mut velocity, mut dynamic_body) in query.iter_mut() {
-        // Integrate forces
-        let acceleration = dynamic_body.net_force / dynamic_body.mass;
-        velocity.0 += acceleration * fixed_time.delta_secs();
-        dynamic_body.net_force = Vec2::ZERO; // Reset forces
-       
+    for (mut current_physical_translation, mut previous_physical_translation, mut velocity) in query.iter_mut() {
         if velocity.0.length() < 0.01 { velocity.0 = Vec2::ZERO }
 
         // Integrate velocity
@@ -71,15 +62,17 @@ fn advance_physics(
     }
 }
 
-/// Replacing GROUND_DRAG with a damping factor for a snappier stop
-const VELOCITY_DAMPING: f32 = 0.85; 
+/// Equivalent to roughly 0.85 damping per 1/60th of a second, but independent
+/// of the render frame rate and fixed-step frequency.
+const VELOCITY_DAMPING_RATE: f32 = 9.75;
 
 fn apply_damping(
+    fixed_time: Res<Time<Fixed>>,
     mut query: Query<&mut Velocity, With<PhysicsObject>>,
 ) {
+    let damping_factor = (-VELOCITY_DAMPING_RATE * fixed_time.delta_secs()).exp();
     for mut velocity in query.iter_mut() {
-        // This will naturally decay any external forces (like knockbacks) quickly
-        velocity.0 *= VELOCITY_DAMPING;
+        velocity.0 *= damping_factor;
     }
 }
 

@@ -1,5 +1,5 @@
 use bevy::{prelude::*, window::PresentMode, winit::WinitSettings};
-use bevy_inspector_egui::{bevy_egui::EguiPlugin, quick::WorldInspectorPlugin};
+use bevy_inspector_egui::{bevy_egui::EguiPlugin};
 use bevy_light_2d::plugin::Light2dPlugin;
 use bevy_spritesheet_animation::plugin::SpritesheetAnimationPlugin;
 

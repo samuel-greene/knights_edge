@@ -46,11 +46,13 @@ impl Plugin for PlayerPlugin {
                 update_player_tile_position,
                 update_player_standing_on,
                 water_effects,
-                // Note: update_player_animation_and_facing was removed!
-                // The AnimationPlugin now handles it automatically.
-
-                // abilities
-                // reduce_boost_cooldown
+                player_ui::update_notification_ui,
+                player_ui::update_health_ui,
+                player_ui::update_hotbar_slots_ui,
+                player_ui::update_selected_item_ui,
+                player_ui::update_inventory_modal_ui,
+                player_ui::handle_hotbar_slot_clicks,
+                player_ui::toggle_inventory_modal,
             ));
     }
 }
@@ -61,6 +63,34 @@ pub struct Player;
 
 #[derive(Component)]
 pub struct PlayerSpeed(pub f32);
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct Health {
+    pub current: f32,
+    pub max: f32,
+}
+
+impl Health {
+    pub fn new(current: f32, max: f32) -> Self {
+        Self { current, max }
+    }
+
+    pub fn heal(&mut self, amount: f32) {
+        self.current = (self.current + amount).min(self.max);
+    }
+
+    pub fn take_damage(&mut self, amount: f32) {
+        self.current = (self.current - amount).max(0.0);
+    }
+
+    pub fn fraction(&self) -> f32 {
+        if self.max <= 0.0 { 0.0 } else { (self.current / self.max).clamp(0.0, 1.0) }
+    }
+}
+
+#[derive(Component, Debug, Clone)]
+pub struct AttackCooldown(pub Timer);
+
 
 // Systems
 pub fn spawn_player(
@@ -143,16 +173,14 @@ pub fn spawn_player(
 
     e.insert((
         FacingDirection::South,
-        physics::collision::Collider::circle(0.4, 1.0),
-        physics::collision::DynamicBody::new(5.0),
-
         Shadow(Vec2::new(0., 4.)),
         StandingOn(TileType::Water),
         TilePosition(ivec2(0, 0)),
         PlayerSpeed(8.0),
         IsSprinting(false),
         IsMoving(false),
-        // abilities::BoostCooldown(0.0),
+        Health::new(75.0, 100.0),
+        AttackCooldown(Timer::from_seconds(0.35, TimerMode::Once)),
         Sight { distance: 4.5 },
         Inventory::default().with_capacity(10),
         // Equipment::default()

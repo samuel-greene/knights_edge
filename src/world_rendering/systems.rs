@@ -280,6 +280,7 @@ pub fn spawn_foliage(
     let size: Vec2;
     let sway_speed: f32;
     let sway_intensity: f32;
+    let mut fades_near_player = false;
 
     match foliage_type {
         FoliageType::Dandelion => {
@@ -300,9 +301,10 @@ pub fn spawn_foliage(
             size = Vec2::new(48.0, 80.0); 
             sway_speed = 1.0;             
             sway_intensity = 0.02;        
+            fades_near_player = true;
             foliage_entity.insert((
                 Shadow(Vec2::new(1.,8.)),
-                FadeNearPlayer,
+                FadeNearPlayer::bottom_center(size),
                 // LightOccluder2d {
                 //     shape: LightOccluder2dShape::Rectangle {
                 //         half_size: Vec2::splat(4.0),
@@ -322,14 +324,16 @@ pub fn spawn_foliage(
             size = Vec2::new(48.0, 80.0); 
             sway_speed = 1.0;             
             sway_intensity = 0.02;        
-            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer));
+            fades_near_player = true;
+            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer::bottom_center(size)));
         }
         FoliageType::SpruceTree => {
             path = load_random_from_asset_dir("spruce_tree", "png").unwrap_or_else(|| "unknown_asset.png".into());
             size = Vec2::new(48.0, 80.0); 
             sway_speed = 1.0;             
             sway_intensity = 0.02;        
-            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer));
+            fades_near_player = true;
+            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer::bottom_center(size)));
         }
         FoliageType::DeadGrass => {
             path = load_random_from_asset_dir("dead_grass", "png").unwrap_or_else(|| "unknown_asset.png".into());
@@ -367,13 +371,22 @@ pub fn spawn_foliage(
     }).clone();
 
     // 2. Get or Create the Material based on the texture path
-    let material_handle = foliage_cache.materials.entry(path.clone()).or_insert_with(|| {
-        let texture = asset_server.load(&path);
+    let material_handle = if fades_near_player {
+        // Alpha is per material, so fadeable foliage needs its own material instead
+        // of sharing the cached one with every instance of the same texture.
         sway_materials.add(GrassSwayMaterial {
-            params: Vec4::new(sway_speed, sway_intensity, 0.0, 0.0),
-            texture,
+            params: Vec4::new(sway_speed, sway_intensity, 0.0, 1.0),
+            texture: asset_server.load(&path),
         })
-    }).clone();
+    } else {
+        foliage_cache.materials.entry(path.clone()).or_insert_with(|| {
+            let texture = asset_server.load(&path);
+            sway_materials.add(GrassSwayMaterial {
+                params: Vec4::new(sway_speed, sway_intensity, 0.0, 1.0),
+                texture,
+            })
+        }).clone()
+    };
 
     // 3. Attach handles to the entity
     foliage_entity.insert((

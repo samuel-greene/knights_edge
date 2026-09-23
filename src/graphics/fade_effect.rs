@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use crate::player::Player;
+use crate::{graphics::sway::GrassSwayMaterial, player::Player};
 
 #[derive(Component)]
 pub struct Sight {
@@ -7,53 +7,60 @@ pub struct Sight {
 }
 
 #[derive(Component)]
-pub struct FadeNearPlayer;
+pub struct FadeNearPlayer {
+    /// Rendered width and height for an object whose transform is its bottom center.
+    pub size: Vec2,
+}
+
+impl FadeNearPlayer {
+    pub fn bottom_center(size: Vec2) -> Self {
+        Self { size }
+    }
+}
+
+fn occlusion_alpha(player_pos: Vec2, object_bottom_center: Vec2, size: Vec2) -> f32 {
+    let local_pos = player_pos - object_bottom_center;
+    let half_width = size.x / 2.0;
+
+    // A bottom-centered object covers x: [-width/2, width/2] and y: [0, height].
+    // Positions outside this footprint are not visually occluded and must stay opaque.
+    if local_pos.x.abs() > half_width || local_pos.y < 0.0 || local_pos.y > size.y {
+        return 1.0;
+    }
+
+    // Fade most at the trunk/base, returning smoothly to opaque along the canopy edges.
+    let horizontal_coverage = 1.0 - (local_pos.x.abs() / half_width);
+    let vertical_coverage = 1.0 - (local_pos.y / size.y);
+    1.0 - 0.4 * horizontal_coverage * vertical_coverage
+}
 
 pub fn fade_sprites_near_player_system(
-    player_query: Query<(&Transform, &Sight), With<Player>>,
-    mut sprite_query: Query<(&mut Sprite, &Transform), With<FadeNearPlayer>>,
-    images: Res<Assets<Image>>,
+    player_query: Query<&Transform, With<Player>>,
+    mut sprite_query: Query<(&mut Sprite, &Transform, &FadeNearPlayer)>,
+    mesh_query: Query<(&Transform, &MeshMaterial2d<GrassSwayMaterial>, &FadeNearPlayer)>,
+    mut sway_materials: ResMut<Assets<GrassSwayMaterial>>,
 ) {
-    let Ok((player_transform, sight)) = player_query.single() else {
+    let Ok(player_transform) = player_query.single() else {
         info!("No player found (or multiple players)!");
         return; 
     };
     let player_pos = player_transform.translation.truncate(); 
 
-    for (mut sprite, sprite_transform) in sprite_query.iter_mut() {
-        let sprite_pos = sprite_transform.translation.truncate();
+    for (mut sprite, transform, fade) in sprite_query.iter_mut() {
+        sprite
+            .color
+            .set_alpha(occlusion_alpha(player_pos, transform.translation.truncate(), fade.size));
+    }
 
-        let base_size = if let Some(custom_size) = sprite.custom_size {
-            custom_size
-        } else if let Some(image) = images.get(&sprite.image) {
-            Vec2::new(
-                image.texture_descriptor.size.width as f32,
-                image.texture_descriptor.size.height as f32,
-            )
-        } else {
-            continue; 
-        };
-
-        let extent = base_size * sprite_transform.scale.truncate();
-
-        let position = vec2(sprite_pos.x, sprite_pos.y + (extent.y / 2.0));
-
-        let distance = player_pos.distance(position);
-
-        if distance < (sight.distance * 16.) {
-            // 1. Get the linear value (0.0 to 1.0)
-            let t = distance / (sight.distance * 16.);
-            
-            // 2. Apply Smoothstep: 3t^2 - 2t^3
-            // This curves the interpolation for a much softer entry and exit
-            let smooth_t = t * t * (3.0 - 2.0 * t);
-            
-            // 3. Apply your minimum alpha clamp
-            let alpha = smooth_t.max(0.6);
-            
-            sprite.color.set_alpha(alpha);
-        } else {
-            sprite.color.set_alpha(1.0);
+    // Foliage uses Mesh2d and GrassSwayMaterial rather than Sprite, so its opacity
+    // must be applied through the material's per-entity alpha parameter.
+    for (transform, material_handle, fade) in &mesh_query {
+        if let Some(mut material) = sway_materials.get_mut(&material_handle.0) {
+            material.params.w = occlusion_alpha(
+                player_pos,
+                transform.translation.truncate(),
+                fade.size,
+            );
         }
     }
 }
