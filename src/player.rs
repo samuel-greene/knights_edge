@@ -1,6 +1,5 @@
 use bevy::{audio, prelude::*, sprite::Anchor};
 use bevy_spritesheet_animation::prelude::*;
-use bevy_light_2d::prelude::*;
 
 pub mod player_camera;
 pub mod player_ui;

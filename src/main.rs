@@ -15,6 +15,7 @@ mod debug;
 mod tile_entities;
 mod inventory;
 mod minimap;
+mod daycycle;
 
 use graphics::*;
 
@@ -54,7 +55,8 @@ fn main() {
             debug::DebugPlugin,
             tile_entities::TileEntityPlugin,
             inventory::InventoryPlugin,
-            minimap::MinimapPlugin
+            minimap::MinimapPlugin,
+            daycycle::DayCyclePlugin
         ))
         .run();
 }
