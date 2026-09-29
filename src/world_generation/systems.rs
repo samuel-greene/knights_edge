@@ -1,7 +1,7 @@
 use crate::{
     noise::{white_noise_2d, WorldNoiseFunctions},
     player::Player,
-    tile_entities::TorchBundle,
+    tile_entities::spawn_torch,
     world_control::world_to_chunk,
     world_generation::{
         BiomeType, Chunk, FoliageType, GeneratedChunkEntities, PhysicalWorld, TileType, CHUNK_SIZE,
@@ -104,9 +104,7 @@ fn generate_chunk(
                     } else if foliage_noise > 0.80 {
                         foliage_data[y][x] = Some(FoliageType::SmallFlowers);
                     } else if foliage_noise > 0.79 {
-                        let torch = commands
-                            .spawn(TorchBundle::new(world_position, false, asset_server))
-                            .id();
+                        let torch = spawn_torch(commands, world_position, false, asset_server);
                         generated_entities
                             .entities
                             .entry(chunk_coord)

@@ -15,6 +15,7 @@ impl Plugin for TileEntityPlugin {
                     handle_interaction_input,
                     sync_tile_pos_to_transform,
                     toggle_torches,
+                    update_torch_flicker,
                 ),
             );
     }
@@ -45,6 +46,42 @@ pub struct Interactable {
 #[derive(Component, Debug)]
 pub struct Torch {
     pub lit: bool,
+    pub flicker_phase: f32,
+}
+
+#[derive(Component)]
+pub struct TorchLight;
+
+fn update_torch_flicker(
+    time: Res<Time>,
+    mut torches: Query<(&mut Torch, &Children)>,
+    mut lights: Query<&mut PointLight2d, With<TorchLight>>,
+) {
+    for (mut torch, children) in &mut torches {
+        let mut light_entity = None;
+        for child in children.iter() {
+            if lights.get(child).is_ok() {
+                light_entity = Some(child);
+                break;
+            }
+        }
+
+        let Some(light_entity) = light_entity else {
+            continue;
+        };
+
+        let Ok(mut light) = lights.get_mut(light_entity) else {
+            continue;
+        };
+
+        if !torch.lit {
+            light.intensity = 0.0;
+            continue;
+        }
+
+        let flicker = 0.72 + (time.elapsed_secs() * 2.0 + torch.flicker_phase).sin() * 0.28;
+        light.intensity = 3.0 * flicker.max(0.2);
+    }
 }
 
 // --- INTERACTION MESSAGES ---
@@ -87,14 +124,15 @@ fn handle_interaction_input(
 
 pub fn toggle_torches(
     mut events: MessageReader<TriggerInteractionEvent>,
-    mut torches: Query<(&mut Torch, &mut PointLight2d, &mut Sprite)>,
+    mut torches: Query<(&mut Torch, &mut Sprite, &Children)>,
+    mut lights: Query<&mut PointLight2d, With<TorchLight>>,
     asset_server: Res<AssetServer>,
     mut notification: ResMut<crate::inventory::ActionNotification>,
 ) {
     for ev in events.read() {
-        if let Ok((mut torch, mut light, mut sprite)) = torches.get_mut(ev.entity) {
+        if let Ok((mut torch, mut sprite, children)) = torches.get_mut(ev.entity) {
             torch.lit = !torch.lit;
-            (sprite.image, light.intensity) = if torch.lit {
+            let (sprite_image, light_intensity) = if torch.lit {
                 notification.notify("Lit Torch ('E' to toggle)");
                 (
                     asset_server.load("textures/torch/torch.png"),
@@ -107,6 +145,14 @@ pub fn toggle_torches(
                     0.0
                 )
             };
+
+            sprite.image = sprite_image;
+
+            for child in children {
+                if let Ok(mut light) = lights.get_mut(*child) {
+                    light.intensity = light_intensity;
+                }
+            }
         }
     }
 }
@@ -118,12 +164,11 @@ pub struct TorchBundle {
     pub tile_pos: TilePos,
     pub transform: Transform,
     pub visibility: Visibility,
-    pub light: PointLight2d,
     pub sprite: Sprite,
     pub y_sort: YSort,
     pub anchor: Anchor,
     pub no_culling: NoFrustumCulling,
-    pub shadow: Shadow
+    pub shadow: Shadow,
 }
 
 impl TorchBundle {
@@ -131,19 +176,14 @@ impl TorchBundle {
         let world_pos = tile_pos.as_vec2() * 16.0 + Vec2::splat(8.0);
 
         Self {
-            torch: Torch { lit },
+            torch: Torch {
+                lit,
+                flicker_phase: rand::random::<f32>() * std::f32::consts::TAU,
+            },
             interactable: Interactable { interaction_range: 1.5 },
             tile_pos: TilePos(tile_pos),
             transform: Transform::from_translation(world_pos.extend(1.0)),
             visibility: Visibility::Inherited,
-            light: PointLight2d {
-                intensity: if lit { 3.0 } else { 0.0 },
-                radius: 120.0,
-                falloff: 1.5,
-                cast_shadows: true,
-                color: Color::srgb(1.0, 0.55, 0.2),
-                ..default()
-            },
             sprite: Sprite {
                 image: if lit {
                     asset_server.load("textures/torch/torch.png")
@@ -160,10 +200,30 @@ impl TorchBundle {
     }
 }
 
+pub fn spawn_torch(commands: &mut Commands, tile_pos: IVec2, lit: bool, asset_server: &AssetServer) -> Entity {
+    let torch_entity = commands.spawn(TorchBundle::new(tile_pos, lit, asset_server)).id();
+    commands.entity(torch_entity).with_children(|parent| {
+        parent.spawn((
+            TorchLight,
+            PointLight2d {
+                intensity: if lit { 3.0 } else { 0.0 },
+                radius: 620.0,
+                falloff: 700.5,
+                cast_shadows: true,
+                color: Color::srgb(0.8, 0.55, 0.2),
+                ..default()
+            },
+            Transform::from_translation(Vec3::new(0.0, 16.0, 0.0)),
+            Visibility::Inherited,
+        ));
+    });
+    torch_entity
+}
+
 fn setup_demo_tile_entities(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
 ) {
-    commands.spawn(TorchBundle::new(IVec2::new(3, 3), true, &asset_server));
-    commands.spawn(TorchBundle::new(IVec2::new(5, 3), false, &asset_server));
+    spawn_torch(&mut commands, IVec2::new(3, 3), true, &asset_server);
+    spawn_torch(&mut commands, IVec2::new(5, 3), false, &asset_server);
 }

@@ -1,3 +1,0 @@
-FROM gemma4:latest
-PARAMETER num_predict 8192
-PARAMETER num_ctx 16384

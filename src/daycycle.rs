@@ -7,7 +7,7 @@ impl Plugin for DayCyclePlugin {
     fn build(&self, app: &mut App) {
         app
             .add_systems(Update, update_day_cycle)
-            .insert_resource(DayCycle { current_time: 0.0, cycle_duration_seconds: 200.0 });
+            .insert_resource(DayCycle { current_time: 0.0, cycle_duration_seconds: 60.0 });
     }
 }
 
@@ -26,17 +26,19 @@ fn update_day_cycle(
     day_cycle.current_time += time.delta().as_secs_f32() / day_cycle.cycle_duration_seconds;
     day_cycle.current_time %= 1.0;
 
+    let moonlight = Color::srgba(0.40, 0.40, 0.50, 1.0);
+
     let t = day_cycle.current_time;
 
     // 2. Define the colors and intensities for different times of day
     // (Values range from dark blues at night to bright whites or golden oranges)
     let (target_color, target_brightness) = if t < 0.2 {
         // Midnight to Dawn transition
-        (Color::srgba(0.05, 0.05, 0.15, 1.0), 0.1) 
+        (moonlight, 0.1)
     } else if t < 0.3 {
         // Dawn / Sunrise: Smoothly shift from night sky to morning orange
         let progress = (t - 0.2) / 0.1;
-        let c = mix_color(Color::srgba(0.05, 0.05, 0.15, 1.0), Color::srgba(0.9, 0.6, 0.4, 1.0), progress);
+        let c = mix_color(moonlight, Color::srgba(0.9, 0.6, 0.4, 1.0), progress);
         let b = lerp(0.1, 0.8, progress);
         (c, b)
     } else if t < 0.7 {
@@ -54,7 +56,7 @@ fn update_day_cycle(
     } else {
         // Nightfall: Back to midnight blue
         let progress = (t - 0.8) / 0.2;
-        let c = mix_color(Color::srgba(0.4, 0.2, 0.5, 1.0), Color::srgba(0.05, 0.05, 0.15, 1.0), progress);
+        let c = mix_color(Color::srgba(0.4, 0.2, 0.5, 1.0), moonlight, progress);
         let b = lerp(0.4, 0.1, progress);
         (c, b)
     };

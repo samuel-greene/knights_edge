@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::{
     graphics::{animations::FacingDirection, shadow::Shadow},
     player::{AttackCooldown, Health, Player},
-    tile_entities::{TilePos, Torch, TorchBundle},
+    tile_entities::{TilePos, Torch, spawn_torch},
     world_control::world_to_int_tile,
     world_rendering::YSort,
 };
@@ -783,7 +783,7 @@ fn trigger_place_torch(
     }
 
     // Spawn the placed torch in the world (starts lit)
-    commands.spawn(TorchBundle::new(target_tile, true, asset_server));
+    spawn_torch(commands, target_tile, true, asset_server);
 
     // Decrement item stack in inventory
     if let Ok(mut stack) = item_stacks.get_mut(item_entity) {

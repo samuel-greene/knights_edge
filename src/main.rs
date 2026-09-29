@@ -16,6 +16,7 @@ mod tile_entities;
 mod inventory;
 mod minimap;
 mod daycycle;
+mod creatures;
 
 use graphics::*;
 
@@ -56,7 +57,8 @@ fn main() {
             tile_entities::TileEntityPlugin,
             inventory::InventoryPlugin,
             minimap::MinimapPlugin,
-            daycycle::DayCyclePlugin
+            daycycle::DayCyclePlugin,
+            creatures::CreaturePlugin
         ))
         .run();
 }

@@ -281,6 +281,14 @@ pub fn spawn_foliage(
     let sway_speed: f32;
     let sway_intensity: f32;
     let mut fades_near_player = false;
+    let casts_light_shadow = matches!(
+        foliage_type,
+        FoliageType::OakTree
+            | FoliageType::BirchTree
+            | FoliageType::SpruceTree
+            | FoliageType::SmallCactus
+            | FoliageType::Stone
+    );
 
     match foliage_type {
         FoliageType::Dandelion => {
@@ -305,11 +313,6 @@ pub fn spawn_foliage(
             foliage_entity.insert((
                 Shadow(Vec2::new(1.,8.)),
                 FadeNearPlayer::bottom_center(size),
-                // LightOccluder2d {
-                //     shape: LightOccluder2dShape::Rectangle {
-                //         half_size: Vec2::splat(4.0),
-                //     },
-                // },
             ));
         }
         FoliageType::PinkFlower => {
@@ -325,7 +328,10 @@ pub fn spawn_foliage(
             sway_speed = 1.0;             
             sway_intensity = 0.02;        
             fades_near_player = true;
-            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer::bottom_center(size)));
+            foliage_entity.insert((
+                Shadow(Vec2::new(1.,8.)),
+                FadeNearPlayer::bottom_center(size),
+            ));
         }
         FoliageType::SpruceTree => {
             path = load_random_from_asset_dir("spruce_tree", "png").unwrap_or_else(|| "unknown_asset.png".into());
@@ -333,7 +339,10 @@ pub fn spawn_foliage(
             sway_speed = 1.0;             
             sway_intensity = 0.02;        
             fades_near_player = true;
-            foliage_entity.insert((Shadow(Vec2::new(1.,8.)), FadeNearPlayer::bottom_center(size)));
+            foliage_entity.insert((
+                Shadow(Vec2::new(1.,8.)),
+                FadeNearPlayer::bottom_center(size),
+            ));
         }
         FoliageType::DeadGrass => {
             path = load_random_from_asset_dir("dead_grass", "png").unwrap_or_else(|| "unknown_asset.png".into());
@@ -394,7 +403,28 @@ pub fn spawn_foliage(
         MeshMaterial2d(material_handle),
     ));
 
-    foliage_entity.id()
+    let foliage_entity_id = foliage_entity.id();
+    drop(foliage_entity);
+
+    // if casts_light_shadow {
+    //     let half_size = match foliage_type {
+    //         FoliageType::OakTree | FoliageType::BirchTree | FoliageType::SpruceTree => {
+    //             Vec2::new(6.0, 8.0)
+    //         }
+    //         _ => Vec2::new(6.0, 6.0),
+    //     };
+
+    //     commands.entity(foliage_entity_id).with_children(|parent| {
+    //         parent.spawn((
+    //             LightOccluder2d {
+    //                 shape: LightOccluder2dShape::Rectangle { half_size },
+    //             },
+    //             Transform::from_xyz(0.0, 8.0, 0.0),
+    //         ));
+    //     });
+    // }
+
+    foliage_entity_id
 }
 
 // 2. System to update the Z position based on Y position
