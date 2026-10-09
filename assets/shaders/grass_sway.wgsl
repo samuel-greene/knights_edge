@@ -5,7 +5,7 @@
 @group(0) @binding(1) var<uniform> globals: Globals;
 
 // Our custom material bindings
-@group(2) @binding(0) var<uniform> params: vec4<f32>; // x: speed, y: intensity, w: alpha
+@group(2) @binding(0) var<uniform> params: vec4<f32>; // x: speed, y: intensity, z: phase, w: alpha
 @group(2) @binding(1) var base_color_texture: texture_2d<f32>;
 @group(2) @binding(2) var base_color_sampler: sampler;
 
@@ -24,7 +24,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Create a time-based wave. 
     // We add `world_position.x` and `world_position.y` to the phase so neighboring sprites sway at slightly different times.
     let time = globals.time * speed;
-    let phase = mesh.world_position.x * 0.02 + mesh.world_position.y * 0.02;
+    let phase = mesh.world_position.x * 0.02 + mesh.world_position.y * 0.02 + params.z;
     
     // Calculate the wind offset
     let wind = sin(time + phase) * intensity;

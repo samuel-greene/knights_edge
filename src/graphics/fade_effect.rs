@@ -1,9 +1,9 @@
-use bevy::prelude::*;
 use crate::{graphics::sway::GrassSwayMaterial, player::Player};
+use bevy::prelude::*;
 
 #[derive(Component)]
 pub struct Sight {
-    pub distance: f32, 
+    pub distance: f32,
 }
 
 #[derive(Component)]
@@ -37,30 +37,33 @@ fn occlusion_alpha(player_pos: Vec2, object_bottom_center: Vec2, size: Vec2) -> 
 pub fn fade_sprites_near_player_system(
     player_query: Query<&Transform, With<Player>>,
     mut sprite_query: Query<(&mut Sprite, &Transform, &FadeNearPlayer)>,
-    mesh_query: Query<(&Transform, &MeshMaterial2d<GrassSwayMaterial>, &FadeNearPlayer)>,
+    mesh_query: Query<(
+        &Transform,
+        &MeshMaterial2d<GrassSwayMaterial>,
+        &FadeNearPlayer,
+    )>,
     mut sway_materials: ResMut<Assets<GrassSwayMaterial>>,
 ) {
     let Ok(player_transform) = player_query.single() else {
         info!("No player found (or multiple players)!");
-        return; 
+        return;
     };
-    let player_pos = player_transform.translation.truncate(); 
+    let player_pos = player_transform.translation.truncate();
 
     for (mut sprite, transform, fade) in sprite_query.iter_mut() {
-        sprite
-            .color
-            .set_alpha(occlusion_alpha(player_pos, transform.translation.truncate(), fade.size));
+        sprite.color.set_alpha(occlusion_alpha(
+            player_pos,
+            transform.translation.truncate(),
+            fade.size,
+        ));
     }
 
     // Foliage uses Mesh2d and GrassSwayMaterial rather than Sprite, so its opacity
     // must be applied through the material's per-entity alpha parameter.
     for (transform, material_handle, fade) in &mesh_query {
         if let Some(mut material) = sway_materials.get_mut(&material_handle.0) {
-            material.params.w = occlusion_alpha(
-                player_pos,
-                transform.translation.truncate(),
-                fade.size,
-            );
+            material.params.w =
+                occlusion_alpha(player_pos, transform.translation.truncate(), fade.size);
         }
     }
 }

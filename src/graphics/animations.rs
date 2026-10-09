@@ -1,18 +1,25 @@
 use bevy::prelude::*;
 use bevy_spritesheet_animation::prelude::*;
 
-use crate::{physics::Velocity, player::{IsMoving, IsSprinting}};
+use crate::{
+    physics::Velocity,
+    player::{IsMoving, IsSprinting},
+};
 // Adjust these imports to match your project's exact structure
 
 pub struct AnimationPlugin;
 
 impl Plugin for AnimationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (
-            sync_facing_with_velocity,
-            // sync_ai_sprint_state, // Added sync system
-            animate_directional_entities,
-        ).chain()); // Chain ensures AI syncs the state *before* animations process it
+        app.add_systems(
+            Update,
+            (
+                sync_facing_with_velocity,
+                // sync_ai_sprint_state, // Added sync system
+                animate_directional_entities,
+            )
+                .chain(),
+        ); // Chain ensures AI syncs the state *before* animations process it
     }
 }
 
@@ -31,7 +38,7 @@ pub enum FacingDirection {
     North,
     South,
     East,
-    West
+    West,
 }
 
 #[derive(Component, Clone)]
@@ -40,7 +47,7 @@ pub struct DirectionalAnimationSet {
     pub idle_up: Handle<Animation>,
     pub idle_right: Handle<Animation>,
     pub idle_left: Handle<Animation>,
-    
+
     pub walk_down: Handle<Animation>,
     pub walk_up: Handle<Animation>,
     pub walk_right: Handle<Animation>,
@@ -52,9 +59,7 @@ pub struct DirectionalAnimationSet {
     pub run_left: Handle<Animation>,
 }
 
-pub fn sync_facing_with_velocity(
-    mut query: Query<(&Velocity, &mut FacingDirection)>,
-) {
+pub fn sync_facing_with_velocity(mut query: Query<(&Velocity, &mut FacingDirection)>) {
     for (velocity, mut facing) in &mut query {
         if velocity.moving_left() {
             *facing = FacingDirection::West;
@@ -82,12 +87,12 @@ pub fn sync_facing_with_velocity(
 pub fn animate_directional_entities(
     mut query: Query<(
         &FacingDirection,
-        &AnimationState, 
+        &AnimationState,
         &DirectionalAnimationSet,
         &IsSprinting, // Pull in our new component optionally
         &IsMoving,
         &mut SpritesheetAnimation,
-    )>
+    )>,
 ) {
     for (facing, anim_state, anim_set, is_sprinting, is_moving, mut sprite_anim) in &mut query {
         if *anim_state != AnimationState::Locomotion {
@@ -101,13 +106,13 @@ pub fn animate_directional_entities(
             (true, true, FacingDirection::East) => &anim_set.run_right,
             (true, true, FacingDirection::North) => &anim_set.run_up,
             (true, true, FacingDirection::South) => &anim_set.run_down,
-            
+
             // Walking
             (true, false, FacingDirection::West) => &anim_set.walk_left,
             (true, false, FacingDirection::East) => &anim_set.walk_right,
             (true, false, FacingDirection::North) => &anim_set.walk_up,
             (true, false, FacingDirection::South) => &anim_set.walk_down,
-            
+
             // Idle (Ignores run state entirely)
             (false, _, FacingDirection::West) => &anim_set.idle_left,
             (false, _, FacingDirection::East) => &anim_set.idle_right,

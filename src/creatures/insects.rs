@@ -16,6 +16,9 @@ pub struct ParticleCreature;
 
 const FIRE_FLY_TARGET_INTENSITY: f32 = 2.5;
 const FIRE_FLY_MIN_SPAWN_DISTANCE: f32 = 16.0 * 5.0;
+const FIRE_FLY_FLEE_DISTANCE: f32 = 48.0;
+const FIRE_FLY_FLEE_SPEED: f32 = 45.0;
+const FIRE_FLY_WANDER_INTERVAL_SECONDS: f32 = 0.8;
 const FIRE_FLY_LIFETIME_SECONDS: f32 = 10.0;
 const FIRE_FLY_SPAWN_FADE_SECONDS: f32 = 0.5;
 const FIRE_FLY_DESPAWN_FADE_SECONDS: f32 = 0.5;
@@ -27,6 +30,8 @@ pub struct FireFly {
     current_intensity: f32,
     flicker_phase: f32,
     despawning: bool,
+    wander_timer: f32,
+    wander_velocity: Vec2,
 }
 
 impl FireFly {
@@ -37,6 +42,8 @@ impl FireFly {
             current_intensity: 0.0,
             flicker_phase: rand::random::<f32>() * std::f32::consts::TAU,
             despawning: false,
+            wander_timer: 0.0,
+            wander_velocity: Vec2::ZERO,
         }
     }
 }
@@ -152,9 +159,28 @@ pub fn animate_fire_flys(
 }
 
 pub fn move_fire_flys(
-    query: Query<(&Transform, &mut Velocity), With<FireFly>>,
+    time: Res<Time>,
+    player_pos: Single<&Transform, With<Player>>,
+    mut query: Query<(&Transform, &mut Velocity, &mut FireFly)>,
 ) {
-    for (_pos, mut vel) in query {
-        vel.0 = Vec2::new(rand::random::<f32>() * 30.0 - 15.0, rand::random::<f32>() * 30.0 - 15.0);
+    let player_position = player_pos.into_inner().translation.xy();
+    let flee_distance_squared = FIRE_FLY_FLEE_DISTANCE * FIRE_FLY_FLEE_DISTANCE;
+
+    for (transform, mut velocity, mut firefly) in &mut query {
+        firefly.wander_timer -= time.delta_secs();
+        if firefly.wander_timer <= 0.0 {
+            firefly.wander_velocity = Vec2::new(
+                rand::random::<f32>() * 30.0 - 15.0,
+                rand::random::<f32>() * 30.0 - 15.0,
+            );
+            firefly.wander_timer = FIRE_FLY_WANDER_INTERVAL_SECONDS;
+        }
+
+        let away_from_player = transform.translation.xy() - player_position;
+        if away_from_player.length_squared() < flee_distance_squared {
+            velocity.0 = away_from_player.normalize_or_zero() * FIRE_FLY_FLEE_SPEED;
+        } else {
+            velocity.0 = firefly.wander_velocity;
+        }
     }
 }

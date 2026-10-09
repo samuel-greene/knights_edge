@@ -20,7 +20,6 @@ pub struct DayCycle {
 fn update_day_cycle(
     time: Res<Time>,
     mut day_cycle: ResMut<DayCycle>,
-    // mut query: Query<&mut Transform, With<>>,
     mut query: Query<&mut Light2d>
 ) {
     day_cycle.current_time += time.delta().as_secs_f32() / day_cycle.cycle_duration_seconds;

@@ -11,10 +11,9 @@ fn update_minimap(
     world: Res<PhysicalWorld>,
 ) {
     // world.get_tile(tile_pos)
-    for x in -8 .. 8 {
-        for y in -8 .. 8 {
+    for x in -8..8 {
+        for y in -8..8 {
             let world_tile = world_to_int_tile(player.translation.xy());
-            
         }
     }
 }

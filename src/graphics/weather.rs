@@ -1,4 +1,9 @@
-use bevy::{prelude::*, render::render_resource::AsBindGroup, shader::ShaderRef, sprite_render::{AlphaMode2d, Material2d}};
+use bevy::{
+    prelude::*,
+    render::render_resource::AsBindGroup,
+    shader::ShaderRef,
+    sprite_render::{AlphaMode2d, Material2d},
+};
 
 use crate::player::Player;
 
@@ -8,11 +13,15 @@ pub struct RainScreen;
 #[derive(Resource, PartialEq)]
 pub enum WeatherState {
     Clear,
-    Raining
+    Raining,
 }
 impl WeatherState {
     fn is_clear(&self) -> bool {
-        if *self == WeatherState::Clear { true } else { false }
+        if *self == WeatherState::Clear {
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -31,13 +40,13 @@ pub fn setup_weather(
             resolution: Vec2::new(30. * 16., 20. * 16.), // Matches Transform scale
             time: 0.0,
         })),
-        Transform::default().with_scale(Vec3::new(32. * 16., 20. * 16., 128.))
+        Transform::default().with_scale(Vec3::new(32. * 16., 20. * 16., 128.)),
     ));
 }
 
 pub fn update_weather_state(
     state: Res<WeatherState>,
-    rain_screen: Single<&mut Visibility, With<RainScreen>>
+    rain_screen: Single<&mut Visibility, With<RainScreen>>,
 ) {
     if state.is_clear() {
         *(rain_screen.into_inner()) = Visibility::Hidden;
@@ -46,21 +55,20 @@ pub fn update_weather_state(
     }
 }
 
-pub fn update_weather_time(
-    time: Res<Time>,
-    mut materials: ResMut<Assets<RainMaterial>>,
-) {
+pub fn update_weather_time(time: Res<Time>, mut materials: ResMut<Assets<RainMaterial>>) {
     // Iterate through all loaded WeatherMaterials and update their time
     for (_, material) in materials.iter_mut() {
-        material.time = time.elapsed_secs(); 
+        material.time = time.elapsed_secs();
     }
 }
 
 pub fn follow_player(
     player_transform: Single<&Transform, With<Player>>,
-    mut weather_screen: Single<&mut Transform, (With<RainScreen>, Without<Player>)>
+    mut weather_screen: Single<&mut Transform, (With<RainScreen>, Without<Player>)>,
 ) {
-    weather_screen.translation = weather_screen.translation.with_xy(player_transform.translation.xy());
+    weather_screen.translation = weather_screen
+        .translation
+        .with_xy(player_transform.translation.xy());
     weather_screen.translation.z = player_transform.translation.z + 100.;
 }
 

@@ -278,7 +278,7 @@ pub fn spawn_foliage(
     // Extracted configuration logic
     let path: String;
     let size: Vec2;
-    let sway_speed: f32;
+    let mut sway_speed: f32;
     let sway_intensity: f32;
     let mut fades_near_player = false;
     let casts_light_shadow = matches!(
@@ -373,6 +373,12 @@ pub fn spawn_foliage(
         }
     };
 
+    // Keep motion stable across runs while making neighboring foliage feel independent.
+    // Trees use unique fadeable materials, so this gives each one a separate tempo and phase.
+    let sway_seed = foliage_sway_seed(global_tile_pos);
+    sway_speed *= 0.82 + sway_seed * 0.36;
+    let sway_phase = sway_seed * std::f32::consts::TAU;
+
     // 1. Get or Create the Mesh based on its pixel dimensions
     let size_key = (size.x as u32, size.y as u32);
     let mesh_handle = foliage_cache.meshes.entry(size_key).or_insert_with(|| {
@@ -384,14 +390,14 @@ pub fn spawn_foliage(
         // Alpha is per material, so fadeable foliage needs its own material instead
         // of sharing the cached one with every instance of the same texture.
         sway_materials.add(GrassSwayMaterial {
-            params: Vec4::new(sway_speed, sway_intensity, 0.0, 1.0),
+            params: Vec4::new(sway_speed, sway_intensity, sway_phase, 1.0),
             texture: asset_server.load(&path),
         })
     } else {
         foliage_cache.materials.entry(path.clone()).or_insert_with(|| {
             let texture = asset_server.load(&path);
             sway_materials.add(GrassSwayMaterial {
-                params: Vec4::new(sway_speed, sway_intensity, 0.0, 1.0),
+                params: Vec4::new(sway_speed, sway_intensity, sway_phase, 1.0),
                 texture,
             })
         }).clone()
@@ -427,10 +433,24 @@ pub fn spawn_foliage(
     foliage_entity_id
 }
 
-// 2. System to update the Z position based on Y position
+/// A cheap, deterministic 0..1 seed for per-tile visual variation.
+fn foliage_sway_seed(tile_pos: IVec2) -> f32 {
+    let mut hash = (tile_pos.x as u32).wrapping_mul(0x9E37_79B9)
+        ^ (tile_pos.y as u32).wrapping_mul(0x85EB_CA6B);
+    hash = (hash ^ (hash >> 16)).wrapping_mul(0x7FEB_352D);
+    hash = (hash ^ (hash >> 15)).wrapping_mul(0x846C_A68B);
+    ((hash ^ (hash >> 16)) as f32) / (u32::MAX as f32)
+}
+
+// 2. System to update the Z position based on Y position.
+// A tiny X contribution gives same-row sprites a stable depth ordering. Without it,
+// two trees beside one another are coplanar and their swaying pixels can z-fight.
+const Y_SORT_X_TIE_BREAKER: f32 = 0.005;
 pub fn y_sort_system(mut query: Query<&mut Transform, With<YSort>>) {
     for mut transform in query.iter_mut() {
-        transform.translation.z = -transform.translation.y / 100.0;
+        transform.translation.z = -(transform.translation.y
+            + transform.translation.x * Y_SORT_X_TIE_BREAKER)
+            / 100.0;
     }
 }
 
