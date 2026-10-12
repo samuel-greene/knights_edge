@@ -1,6 +1,6 @@
 use bevy::{asset::RenderAssetUsages, mesh::Indices, prelude::*};
 use bevy_ecs_tilemap::prelude::*;
-use bevy_light_2d::prelude::*;
+// use bevy_light_2d::prelude::*;
 use std::collections::HashMap;
 use crate::{assets::load_random_from_asset_dir, graphics::{fade_effect::FadeNearPlayer, shadow::Shadow, sway::GrassSwayMaterial}, player::player_camera::PlayerCamera, world_control::world_to_chunk, world_generation::*};
 use super::*;
@@ -281,14 +281,6 @@ pub fn spawn_foliage(
     let mut sway_speed: f32;
     let sway_intensity: f32;
     let mut fades_near_player = false;
-    let casts_light_shadow = matches!(
-        foliage_type,
-        FoliageType::OakTree
-            | FoliageType::BirchTree
-            | FoliageType::SpruceTree
-            | FoliageType::SmallCactus
-            | FoliageType::Stone
-    );
 
     match foliage_type {
         FoliageType::Dandelion => {

@@ -584,12 +584,7 @@ pub fn handle_item_abilities(
     if keys.just_pressed(KeyCode::KeyQ) {
         if let Ok(mut stack) = item_stacks.get_mut(selected_item_entity) {
             let drop_kind = stack.kind;
-            let dir = match facing {
-                FacingDirection::North => Vec2::Y,
-                FacingDirection::South => Vec2::NEG_Y,
-                FacingDirection::East => Vec2::X,
-                FacingDirection::West => Vec2::NEG_X,
-            };
+            let dir = facing.as_vec2();
             let drop_pos = player_transform.translation.xy() + dir * 20.0;
 
             if stack.count > 1 {
@@ -620,12 +615,7 @@ pub fn handle_item_abilities(
             if attack_cd.0.is_finished() {
                 attack_cd.0 = Timer::from_seconds(att.cooldown, TimerMode::Once);
 
-                let dir = match facing {
-                    FacingDirection::North => Vec2::Y,
-                    FacingDirection::South => Vec2::NEG_Y,
-                    FacingDirection::East => Vec2::X,
-                    FacingDirection::West => Vec2::NEG_X,
-                };
+                let dir = facing.as_vec2();
                 let slash_pos = player_transform.translation.xy() + dir * 18.0;
                 let angle = dir.y.atan2(dir.x);
 
@@ -768,12 +758,7 @@ fn trigger_place_torch(
     placed_torches: &Query<(Entity, &Transform, &TilePos), With<Torch>>,
 ) {
     let player_tile = world_to_int_tile(player_pos);
-    let offset = match facing {
-        FacingDirection::North => IVec2::Y,
-        FacingDirection::South => IVec2::NEG_Y,
-        FacingDirection::East => IVec2::X,
-        FacingDirection::West => IVec2::NEG_X,
-    };
+    let offset = facing.as_ivec2();
     let target_tile = player_tile + offset;
 
     // Don't place on top of an existing torch

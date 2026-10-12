@@ -98,44 +98,53 @@ pub fn spawn_player(
     mut animations: ResMut<Assets<Animation>>,
     mut atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
 ) {
-    let image = asset_server.load("animations/player/player_sheet.png");
-    let spritesheet = Spritesheet::new(&image, 6, 24);
+    let image = asset_server.load("animations/player/new_8_dir_player.png");
+    let spritesheet = Spritesheet::new(&image, 8, 12);
 
-    // --- IDLE ANIMATIONS ---
-    let idle_down = animations.add(spritesheet.create_animation().add_row(0).build());
-    let idle_up = animations.add(spritesheet.create_animation().add_row(1).build());
-    let idle_right = animations.add(spritesheet.create_animation().add_row(2).build());
-    let idle_left = animations.add(spritesheet.create_animation().add_row(3).build());
-
-    // --- WALK ANIMATIONS ---
-    let walk_down = animations.add(spritesheet.create_animation().add_row(4).build());
-    let walk_up = animations.add(spritesheet.create_animation().add_row(5).build());
-    let walk_right = animations.add(spritesheet.create_animation().add_row(6).build());
-    let walk_left = animations.add(spritesheet.create_animation().add_row(7).build());
-   
-    // --- RUN ANIMATIONS ---
-    let run_down = animations.add(spritesheet.create_animation().add_row(4).build());
-    let run_up = animations.add(spritesheet.create_animation().add_row(5).build());
-    let run_right = animations.add(spritesheet.create_animation().add_row(6).build());
-    let run_left = animations.add(spritesheet.create_animation().add_row(7).build());
+    // The final character occupies rows 6–8. Row 7 is idle; rows 6 and 8
+    // are the two movement frames. Columns run N, NE, E, SE, S, SW, W, NW.
+    let (idle_up, idle_up_right, idle_right, idle_down_right, idle_down, idle_down_left, idle_left, idle_up_left) = {
+        let mut idle = |column| animations.add(spritesheet.create_animation().add_cell(column, 10).build());
+        (idle(0), idle(1), idle(2), idle(3), idle(4), idle(5), idle(6), idle(7))
+    };
+    let (walk_up, walk_up_right, walk_right, walk_down_right, walk_down, walk_down_left, walk_left, walk_up_left) = {
+        let mut moving = |column| animations.add(
+            spritesheet.create_animation().add_cells([(column, 9), (column, 11)]).build(),
+        );
+        (moving(0), moving(1), moving(2), moving(3), moving(4), moving(5), moving(6), moving(7))
+    };
 
     let animation_set = DirectionalAnimationSet {
         idle_down: idle_down.clone(),
         idle_up,
         idle_right,
         idle_left,
-        walk_down,
-        walk_up,
-        walk_right,
-        walk_left,
-        run_down,
-        run_up,
-        run_right,
-        run_left,
+        idle_down_right,
+        idle_down_left,
+        idle_up_right,
+        idle_up_left,
+        walk_down: walk_down.clone(),
+        walk_up: walk_up.clone(),
+        walk_right: walk_right.clone(),
+        walk_left: walk_left.clone(),
+        walk_down_right: walk_down_right.clone(),
+        walk_down_left: walk_down_left.clone(),
+        walk_up_right: walk_up_right.clone(),
+        walk_up_left: walk_up_left.clone(),
+        // This sheet uses the same two frames for walking and sprinting.
+        run_down: walk_down,
+        run_up: walk_up,
+        run_right: walk_right,
+        run_left: walk_left,
+        run_down_right: walk_down_right,
+        run_down_left: walk_down_left,
+        run_up_right: walk_up_right,
+        run_up_left: walk_up_left,
     };
 
-    let mut sprite = spritesheet.with_size_hint(288,1152).sprite(&mut atlas_layouts);
-    sprite.custom_size = Some(Vec2::splat(4. * TILE_SIZE));
+    let mut sprite = spritesheet.with_size_hint(128, 288).sprite(&mut atlas_layouts);
+    // Render the 16×32 frame at the world tile pixel scale.
+    sprite.custom_size = Some(Vec2::new(TILE_SIZE, 2. * TILE_SIZE));
 
     // Create an entity dedicated to playing our background sounds
     commands.spawn((
@@ -160,7 +169,7 @@ pub fn spawn_player(
 
         SpritesheetAnimation::new(idle_down), // Default starting animation
         YSort,
-        Anchor(Vec2 { x: 0.0, y: -0.17 }),
+        Anchor::BOTTOM_CENTER,
         Transform::from_xyz(0.0, 0.0, 5.0),
         
         physics::PhysicsObject,
@@ -172,7 +181,7 @@ pub fn spawn_player(
 
     e.insert((
         FacingDirection::South,
-        Shadow(Vec2::new(0., 4.)),
+        Shadow(Vec2::new(0., 6.)),
         StandingOn(TileType::Water),
         TilePosition(ivec2(0, 0)),
         PlayerSpeed(8.0),

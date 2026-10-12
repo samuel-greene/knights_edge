@@ -5,7 +5,7 @@ use bevy::{
 };
 
 use crate::{
-    graphics::animations::FacingDirection, player::player_camera::VIGNETTE_INTENSITY, world_control::{TILE_SIZE, tile_to_world, world_to_int_tile, world_to_tile}, world_generation::{CHUNK_SIZE, PhysicalWorld}
+    graphics::animations::FacingDirection, player::player_camera::VIGNETTE_INTENSITY, world_control::{TILE_SIZE, world_to_int_tile, world_to_tile}, world_generation::{CHUNK_SIZE, PhysicalWorld}
 };
 
 pub struct DebugPlugin;
