@@ -7,7 +7,7 @@ impl Plugin for DayCyclePlugin {
     fn build(&self, app: &mut App) {
         app
             .add_systems(Update, update_day_cycle)
-            .insert_resource(DayCycle { current_time: 0.0, cycle_duration_seconds: 60.0 });
+            .insert_resource(DayCycle { current_time: 0.25, cycle_duration_seconds: 60.0 });
     }
 }
 

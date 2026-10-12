@@ -28,9 +28,10 @@ fn occlusion_alpha(player_pos: Vec2, object_bottom_center: Vec2, size: Vec2) -> 
         return 1.0;
     }
 
-    // Fade most at the trunk/base, returning smoothly to opaque along the canopy edges.
+    // Trees obscure the player most through their canopy, not at the trunk. Increase
+    // the fade as the player moves from the base toward the top of the sprite.
     let horizontal_coverage = 1.0 - (local_pos.x.abs() / half_width);
-    let vertical_coverage = 1.0 - (local_pos.y / size.y);
+    let vertical_coverage = local_pos.y / size.y;
     1.0 - 0.4 * horizontal_coverage * vertical_coverage
 }
 

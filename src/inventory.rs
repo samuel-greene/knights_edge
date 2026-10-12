@@ -1,7 +1,7 @@
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    graphics::{animations::FacingDirection, shadow::Shadow},
+    graphics::{animations::FacingDirection, shadow::{IndependentShadow, Shadow, ShadowFor}},
     player::{AttackCooldown, Health, Player},
     tile_entities::{TilePos, Torch, spawn_torch},
     world_control::world_to_int_tile,
@@ -22,7 +22,9 @@ impl Plugin for InventoryPlugin {
             ))
             .add_systems(Update, (
                 tick_ground_item_cooldowns,
+                animate_ground_items,
                 pickup_nearby_items,
+                cleanup_orphaned_ground_item_shadows,
                 handle_item_abilities,
                 slash_effect_lifecycle,
                 update_action_notification,
@@ -270,6 +272,12 @@ pub struct GroundItem {
     pub pickup_delay: Timer,
 }
 
+#[derive(Component, Debug, Clone, Copy)]
+pub struct GroundItemPresentation {
+    base_y: f32,
+    phase: f32,
+}
+
 impl Default for GroundItem {
     fn default() -> Self {
         Self {
@@ -395,10 +403,17 @@ pub fn spawn_ground_item(
             image: asset_server.load(kind.icon_path()),
             ..default()
         },
+        Anchor::BOTTOM_CENTER,        
         GroundItem::with_delay(delay_secs),
+        GroundItemPresentation {
+            base_y: pos.y,
+            // Avoid every pickup moving in lockstep.
+            phase: pos.x * 0.31 + pos.y * 0.17,
+        },
         Transform::from_xyz(pos.x, pos.y, 0.0),
         Visibility::default(),
-        Shadow(Vec2::new(0., -10.)),
+        Shadow(Vec2::new(0., 4.)),
+        IndependentShadow,
     ));
 
     item_entity
@@ -460,6 +475,20 @@ pub fn tick_ground_item_cooldowns(
     }
 }
 
+/// Gives pickups a visual cue while their independent shadows remain still.
+pub fn animate_ground_items(
+    time: Res<Time>,
+    mut ground_items: Query<(&mut Transform, &GroundItemPresentation), With<GroundItem>>,
+) {
+    for (mut transform, presentation) in &mut ground_items {
+        let wave = (time.elapsed_secs() * 3.0 + presentation.phase).sin();
+        transform.translation.y = presentation.base_y + wave * 1.25;
+
+        let squash = wave * 0.035;
+        transform.scale = Vec3::new(1.0 + squash, 1.0 - squash, 1.0);
+    }
+}
+
 pub fn pickup_nearby_items(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -467,6 +496,7 @@ pub fn pickup_nearby_items(
     mut inventories: Query<(&Transform, &mut Inventory)>,
     mut ground_items: Query<(Entity, &Transform, &mut ItemStack, &GroundItem)>,
     mut inventory_stacks: Query<&mut ItemStack, Without<GroundItem>>,
+    shadows: Query<(Entity, &ShadowFor)>,
 ) {
     for (inv_transform, mut inventory) in inventories.iter_mut() {
         let inv_pos = inv_transform.translation;
@@ -520,15 +550,45 @@ pub fn pickup_nearby_items(
                 ));
 
                 // Strip physical presence components
+                despawn_ground_item_shadows(&mut commands, ground_entity, &shadows);
                 commands.entity(ground_entity)
                     .remove::<GroundItem>()
+                    .remove::<GroundItemPresentation>()
                     .remove::<Transform>()
                     .remove::<GlobalTransform>()
                     .remove::<Sprite>()
-                    .remove::<Shadow>();
+                    .remove::<Shadow>()
+                    .remove::<IndependentShadow>();
             } else if ground_stack.count == 0 {
+                despawn_ground_item_shadows(&mut commands, ground_entity, &shadows);
                 commands.entity(ground_entity).despawn();
             }
+        }
+    }
+}
+
+fn despawn_ground_item_shadows(
+    commands: &mut Commands,
+    owner: Entity,
+    shadows: &Query<(Entity, &ShadowFor)>,
+) {
+    for (shadow_entity, shadow_for) in shadows.iter() {
+        if shadow_for.0 == owner {
+            commands.entity(shadow_entity).despawn();
+        }
+    }
+}
+
+/// Covers the frame where an item and its shadow are created or removed by
+/// different systems.
+pub fn cleanup_orphaned_ground_item_shadows(
+    mut commands: Commands,
+    ground_items: Query<(), With<GroundItem>>,
+    shadows: Query<(Entity, &ShadowFor)>,
+) {
+    for (shadow_entity, shadow_for) in &shadows {
+        if ground_items.get(shadow_for.0).is_err() {
+            commands.entity(shadow_entity).despawn();
         }
     }
 }

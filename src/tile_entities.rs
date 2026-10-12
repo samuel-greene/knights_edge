@@ -193,9 +193,9 @@ impl TorchBundle {
                 ..default()
             },
             y_sort: YSort,
-            anchor: Anchor::BOTTOM_CENTER,
+            anchor: Anchor(Vec2 { x: 0.0, y: -0.35 }),
             no_culling: NoFrustumCulling,
-            shadow: Shadow(Vec2::new(0.0, 7.0)),
+            shadow: Shadow(Vec2::new(0.0, 2.0)),
         }
     }
 }
