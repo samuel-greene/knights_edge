@@ -40,18 +40,13 @@ impl Plugin for PlayerPlugin {
             )
             .add_systems(Update, (
                 player_camera::update_camera,
-                player_camera::handle_camera_zoom,
+                player_ui::cycle_held_item_with_mouse_wheel,
                 update_running_sounds,
                 update_player_tile_position,
                 update_player_standing_on,
                 water_effects,
-                player_ui::update_notification_ui,
-                player_ui::update_health_ui,
-                player_ui::update_hotbar_slots_ui,
-                player_ui::update_selected_item_ui,
-                player_ui::update_inventory_modal_ui,
-                player_ui::handle_hotbar_slot_clicks,
-                player_ui::toggle_inventory_modal,
+                player_ui::update_held_item_ui,
+                player_ui::update_player_health_bar,
             ));
     }
 }

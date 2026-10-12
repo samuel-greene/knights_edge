@@ -60,18 +60,6 @@ impl ItemType {
         }
     }
 
-    pub fn description(&self) -> &'static str {
-        match self {
-            ItemType::Sword => "A sharp iron blade for cutting down foes and breaking placed torches.",
-            ItemType::Apple => "A crisp, juicy apple. Restores 20 HP.",
-            ItemType::Berry => "Sweet and tart wild berries. Restores 10 HP.",
-            ItemType::Potion => "A flask of red healing liquid. Restores 50 HP.",
-            ItemType::Stone => "A sturdy rock. Can be thrown or used as a bludgeon.",
-            ItemType::Fiber => "Useful crafting material gathered from plants.",
-            ItemType::Torch => "Can be placed in the world. Unlit in inventory. Press 'E' to toggle when placed.",
-        }
-    }
-
     pub fn max_stack(&self) -> usize {
         match self {
             ItemType::Sword => 1,
@@ -173,28 +161,6 @@ impl Default for EatAbility {
 #[derive(Component, Clone, Debug, Default)]
 pub struct PlaceAbility;
 
-pub fn format_abilities(
-    attack: Option<&AttackAbility>,
-    eat: Option<&EatAbility>,
-    place: Option<&PlaceAbility>,
-) -> String {
-    let mut parts = Vec::new();
-    if let Some(att) = attack {
-        parts.push(format!("[LMB] Attack ({:.0} dmg, {:.2}s cd)", att.damage, att.cooldown));
-    }
-    if let Some(e) = eat {
-        parts.push(format!("[LMB/RMB] Eat (+{:.0} HP)", e.heal_amount));
-    }
-    if place.is_some() {
-        parts.push("[LMB] Place in World".to_string());
-    }
-    if parts.is_empty() {
-        "None (Resource)".to_string()
-    } else {
-        parts.join("  •  ")
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Inventory Component
 // ---------------------------------------------------------------------------
@@ -226,17 +192,12 @@ impl Inventory {
         self.items.get(self.selected_slot).copied()
     }
 
-    pub fn select_slot(&mut self, slot: usize) {
-        if slot < self.max_capacity {
-            self.selected_slot = slot;
-        }
-    }
-
     pub fn cycle_slot(&mut self, delta: i32) {
-        if self.max_capacity == 0 {
+        if self.items.is_empty() {
+            self.selected_slot = 0;
             return;
         }
-        let cap = self.max_capacity as i32;
+        let cap = self.items.len() as i32;
         let next = (self.selected_slot as i32 + delta).rem_euclid(cap);
         self.selected_slot = next as usize;
     }
@@ -615,20 +576,6 @@ pub fn handle_item_abilities(
     };
 
     attack_cd.0.tick(time.delta());
-
-    // Slot selection via number keys 1-9 and 0
-    if keys.just_pressed(KeyCode::Digit1) { inventory.select_slot(0); }
-    if keys.just_pressed(KeyCode::Digit2) { inventory.select_slot(1); }
-    if keys.just_pressed(KeyCode::Digit3) { inventory.select_slot(2); }
-    if keys.just_pressed(KeyCode::Digit4) { inventory.select_slot(3); }
-    if keys.just_pressed(KeyCode::Digit5) { inventory.select_slot(4); }
-    if keys.just_pressed(KeyCode::Digit6) { inventory.select_slot(5); }
-    if keys.just_pressed(KeyCode::Digit7) { inventory.select_slot(6); }
-    if keys.just_pressed(KeyCode::Digit8) { inventory.select_slot(7); }
-    if keys.just_pressed(KeyCode::Digit9) { inventory.select_slot(8); }
-    if keys.just_pressed(KeyCode::Digit0) { inventory.select_slot(9); }
-    if keys.just_pressed(KeyCode::ArrowRight) { inventory.cycle_slot(1); }
-    if keys.just_pressed(KeyCode::ArrowLeft) { inventory.cycle_slot(-1); }
 
     // Debug damage key: Press H to hurt player so user can test eating food
     if keys.just_pressed(KeyCode::KeyH) {
