@@ -67,11 +67,51 @@ pub fn update_camera(
     mut main_cam: Single<(&mut Transform, &PlayerCamera)>,
     player: Single<&Transform, (With<crate::player::Player>, Without<PlayerCamera>)>,
     time: Res<Time>,
+    keyboard_input: Res<ButtonInput<KeyCode>>,
 ) {
     let player_pos = player.translation.truncate();
 
     // Update Main Camera
     let decay_rate = main_cam.1.decay_rate;
     let main_z = main_cam.0.translation.z;
+    if keyboard_input.pressed(KeyCode::KeyF) {
+        main_cam.0.translation = player_pos.extend(main_z);
+        return;
+    }
     main_cam.0.translation.smooth_nudge(&player_pos.extend(main_z), decay_rate, time.delta_secs());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_boost_locks_camera_and_releasing_restores_smoothing() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Time>()
+            .add_systems(Update, update_camera);
+        let player = app.world_mut().spawn((
+            crate::player::Player,
+            Transform::from_xyz(100.0, -200.0, 5.0),
+        )).id();
+        let camera = app.world_mut().spawn((
+            PlayerCamera { decay_rate: CAMERA_DECAY_RATE },
+            Transform::from_xyz(0.0, 0.0, 17.0),
+        )).id();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyF);
+        for position in [Vec2::new(100.0, -200.0), Vec2::new(3000.0, 1200.0)] {
+            app.world_mut().get_mut::<Transform>(player).unwrap().translation = position.extend(5.0);
+            app.update();
+            assert_eq!(app.world().get::<Transform>(camera).unwrap().translation, position.extend(17.0));
+        }
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(KeyCode::KeyF);
+        app.world_mut().get_mut::<Transform>(player).unwrap().translation.x = 4000.0;
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs_f32(1.0 / 60.0));
+        app.update();
+        let position = app.world().get::<Transform>(camera).unwrap().translation;
+        assert!(position.x > 3000.0 && position.x < 4000.0);
+        assert_eq!(position.y, 1200.0);
+        assert_eq!(position.z, 17.0);
+    }
 }

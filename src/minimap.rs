@@ -9,7 +9,7 @@ use bevy::{
 };
 
 /// Texture resolution is separate from the UI size to bound redraw cost.
-const MINIMAP_SIZE: u32 = 192;
+const MINIMAP_SIZE: u32 = 96;
 /// 50% larger display, without increasing the number of sampled pixels.
 const MINIMAP_DISPLAY_SIZE: f32 = 288.0;
 /// World tiles represented by one minimap pixel. Increase to zoom out.

@@ -60,7 +60,9 @@ impl Plugin for WorldRenderingPlugin {
                 Update,
                 (
                     systems::toggle_tile_rendering_mode,
-                    systems::render_nearby_chunks.run_if(crate::world_generation::world_is_ready),
+                    systems::render_nearby_chunks
+                        .run_if(crate::world_generation::world_is_ready)
+                        .after(crate::player::player_camera::update_camera),
                     systems::cleanup_distant_chunks,
                     systems::render_chunk_requests,
                     systems::y_sort_system,

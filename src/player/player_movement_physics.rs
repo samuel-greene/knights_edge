@@ -63,7 +63,7 @@ pub fn accumulate_player_input(
 
     input.movement = final_movement;
 
-    // Hold F for debug traversal at exactly four times the current terrain's
+    // Hold F for debug traversal at twelve times the current terrain's
     // sprint speed; Shift does not multiply the boost a second time.
     let debug_boost = keyboard_input.pressed(KeyCode::KeyF);
     is_sprinting.0 = keyboard_input.pressed(KeyCode::ShiftLeft) || debug_boost;
@@ -73,7 +73,7 @@ pub fn accumulate_player_input(
         speed *= 1.8;
     }
     if debug_boost {
-        speed *= 4.0;
+        speed *= 12.0;
     }
     // Directly set velocity for snappy control.
     // We override whatever physics friction did to us so movement feels completely tight.
@@ -90,7 +90,7 @@ mod tests {
     use crate::physics::Velocity;
 
     #[test]
-    fn holding_f_is_four_times_sprint_and_releasing_restores_normal_speed() {
+    fn holding_f_is_twelve_times_sprint_and_releasing_restores_normal_speed() {
         for terrain_speed in [2.0, 4.0] {
             let mut app = App::new();
             app.init_resource::<ButtonInput<KeyCode>>()
@@ -119,7 +119,7 @@ mod tests {
             let sprint = sample(&mut app, &[KeyCode::ShiftLeft]);
             let boost = sample(&mut app, &[KeyCode::KeyF]);
             assert!((sprint - walk * 1.8).abs() < 0.001);
-            assert!((boost - sprint * 4.0).abs() < 0.001);
+            assert!((boost - sprint * 12.0).abs() < 0.001);
             assert!(app.world().get::<IsSprinting>(player).unwrap().0);
             let both = sample(&mut app, &[KeyCode::KeyF, KeyCode::ShiftLeft]);
             assert!((both - boost).abs() < 0.001);

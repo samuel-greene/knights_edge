@@ -8,7 +8,7 @@ pub mod player_movement_physics;
 use player_camera::*;
 
 use crate::{
-    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, reflection::{create_reflection_quad, PlayerWaterReflections}, shadow::Shadow}, inventory::Inventory, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::YSort
+    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, reflection::{PlayerWaterReflections, create_reflection_quad}, shadow::Shadow}, inventory::Inventory, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::{YSort, YSortOffset}
 };
 
 pub struct PlayerPlugin;
@@ -172,7 +172,8 @@ pub fn spawn_player(
 
         SpritesheetAnimation::new(idle_down), // Default starting animation
         YSort,
-        Anchor(Vec2 { x: 0.0, y: -0.35 }),
+        YSortOffset(-0.5),
+        Anchor(Vec2 { x: 0.0, y: -0.40 }),
         Transform::from_xyz(0.0, 0.0, 5.0),
         
         physics::PhysicsObject,
@@ -184,7 +185,7 @@ pub fn spawn_player(
 
     e.insert((
         FacingDirection::South,
-        Shadow(Vec2::new(-0.5, 2.0)),
+        Shadow(Vec2::new(-0.5, 4.2)),
         StandingOn(TileType::Water),
         TilePosition(ivec2(0, 0)),
         PlayerSpeed(6.0),

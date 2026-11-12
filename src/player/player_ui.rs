@@ -214,6 +214,7 @@ pub fn handle_item_dial_input(
     keys: Res<ButtonInput<KeyCode>>,
     mut player_q: Query<&mut Inventory, With<Player>>,
     mut dial: ResMut<ItemDial>,
+    debug_mode: Option<Res<crate::debug::DisplayMode>>,
 ) {
     let Ok(mut inventory) = player_q.single_mut() else {
         mouse_wheel_events.clear();
@@ -227,6 +228,10 @@ pub fn handle_item_dial_input(
         };
         dial.scroll(&mut inventory, amount);
     }
+
+    // Number keys belong to the selected diagnostic screen in full debug mode.
+    // Mouse-wheel inventory selection remains available there.
+    if debug_mode.is_some_and(|mode| matches!(*mode, crate::debug::DisplayMode::Developer)) { return; }
 
     // The tenth item uses 0, matching the usual ten-slot number-row layout.
     let number_keys = [
@@ -508,6 +513,32 @@ mod tests {
                 assert!(app.world().resource::<ItemDial>().quick_snap);
             }
         }
+    }
+
+    #[test]
+    fn full_debug_number_keys_leave_inventory_selection_unchanged() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ItemDial>()
+            .insert_resource(crate::debug::DisplayMode::Developer)
+            .add_message::<MouseWheel>()
+            .add_systems(Update, handle_item_dial_input);
+        let mut items = inventory(10);
+        items.selected_slot = 5;
+        let player = app.world_mut().spawn((Player, items)).id();
+        for key in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Numpad1, KeyCode::Numpad2] {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.reset_all();
+            input.press(key);
+            app.update();
+            assert_eq!(app.world().get::<Inventory>(player).unwrap().selected_slot, 5);
+        }
+        app.insert_resource(crate::debug::DisplayMode::Normal);
+        let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        input.reset_all();
+        input.press(KeyCode::Digit2);
+        app.update();
+        assert_eq!(app.world().get::<Inventory>(player).unwrap().selected_slot, 1);
     }
 
     #[test]

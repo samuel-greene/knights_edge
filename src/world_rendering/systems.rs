@@ -517,6 +517,7 @@ pub fn spawn_foliage(
             size = Vec2::new(16.0, 32.0);
             sway_speed = 3.0;
             sway_intensity = 0.1;
+            foliage_entity.insert(YSortOffset(2.0));
         }
         FoliageType::DenseGrass => {
             path = load_random_from_asset_dir("dense_grass", "png")
@@ -524,7 +525,7 @@ pub fn spawn_foliage(
             size = Vec2::new(18.0, 32.0);
             sway_speed = 2.2;
             sway_intensity = 0.08;
-            foliage_entity.insert((Shadow(Vec2::new(0., 5.)), YSortOffset(3.0)));
+            foliage_entity.insert((Shadow(Vec2::new(0., 5.)), YSortOffset(1.0)));
         }
         FoliageType::OakTree => {
             path = load_random_from_asset_dir("oak_tree", "png")
@@ -535,6 +536,7 @@ pub fn spawn_foliage(
             fades_near_player = true;
             foliage_entity.insert((
                 Shadow(Vec2::new(1., 8.)),
+                YSortOffset(2.5),
                 FadeNearPlayer::bottom_center(size),
             ));
         }
@@ -544,7 +546,7 @@ pub fn spawn_foliage(
             size = Vec2::new(16.0, 16.0);
             sway_speed = 2.5;
             sway_intensity = 0.08;
-            foliage_entity.insert(Shadow(Vec2::new(0., 7.)));
+            foliage_entity.insert((Shadow(Vec2::new(0., 7.)), YSortOffset(2.0)));
         }
         FoliageType::BirchTree => {
             path = load_random_from_asset_dir("birch_tree", "png")
@@ -555,6 +557,7 @@ pub fn spawn_foliage(
             fades_near_player = true;
             foliage_entity.insert((
                 Shadow(Vec2::new(1., 8.)),
+                YSortOffset(2.5),
                 FadeNearPlayer::bottom_center(size),
             ));
         }
@@ -567,6 +570,7 @@ pub fn spawn_foliage(
             fades_near_player = true;
             foliage_entity.insert((
                 Shadow(Vec2::new(1., 8.)),
+                YSortOffset(2.5),
                 FadeNearPlayer::bottom_center(size),
             ));
         }
@@ -576,7 +580,7 @@ pub fn spawn_foliage(
             size = Vec2::new(16.0, 16.0);
             sway_speed = 6.5;
             sway_intensity = 0.01;
-            foliage_entity.insert(Shadow(Vec2::new(0., 7.)));
+            foliage_entity.insert((Shadow(Vec2::new(0., 10.)), YSortOffset(16.0)));
         }
         FoliageType::SmallCactus => {
             path = load_random_from_asset_dir("small_cactus", "png")
@@ -600,6 +604,7 @@ pub fn spawn_foliage(
             size = Vec2::new(16.0, 16.0);
             sway_speed = 0.2;
             sway_intensity = 0.09;
+            foliage_entity.insert(YSortOffset(16.0));
         }
     };
 
@@ -698,17 +703,22 @@ fn foliage_position_offset(tile_pos: IVec2) -> Vec2 {
 const Y_SORT_X_TIE_BREAKER: f32 = 0.005;
 /// Foliage sorts from its upper half, so the player only passes behind it after
 /// travelling meaningfully into the tile rather than at its bottom edge.
-const FOLIAGE_Y_SORT_OFFSET: f32 = 6.0;
+const FOLIAGE_Y_SORT_OFFSET: f32 = 1.0;
 
 /// Returns the depth used by dynamic and static world sprites alike.
 pub fn y_sort_z(position: Vec2) -> f32 {
     -(position.y + position.x * Y_SORT_X_TIE_BREAKER) / 100.0
 }
 
+/// The ground-plane anchor shared by sorting and the Z-layer debug markers.
+pub fn y_sort_pivot(position: Vec2, offset: f32) -> Vec2 {
+    position + Vec2::Y * offset
+}
+
 pub fn y_sort_system(mut query: Query<(&mut Transform, Option<&YSortOffset>), With<YSort>>) {
     for (mut transform, sort_offset) in query.iter_mut() {
         let offset = sort_offset.map_or(0.0, |offset| offset.0);
-        transform.translation.z = y_sort_z(transform.translation.xy() + Vec2::Y * offset);
+        transform.translation.z = y_sort_z(y_sort_pivot(transform.translation.xy(), offset));
     }
 }
 
@@ -742,6 +752,25 @@ fn create_bottom_aligned_quad(size: Vec2) -> Mesh {
 #[cfg(test)]
 mod terrain_tests {
     use super::*;
+
+    #[test]
+    fn debug_pivots_follow_the_same_offsets_as_dynamic_depth_sorting() {
+        for offset in [None, Some(6.0), Some(3.0), Some(-2.0)] {
+            let mut app = App::new();
+            app.add_systems(Update, y_sort_system);
+            let entity = app.world_mut().spawn((YSort, Transform::default())).id();
+            if let Some(value) = offset { app.world_mut().entity_mut(entity).insert(YSortOffset(value)); }
+            for position in [Vec2::new(10.0, 20.0), Vec2::new(-500.0, 1200.0)] {
+                app.world_mut().get_mut::<Transform>(entity).unwrap().translation = position.extend(0.0);
+                app.update();
+                let transform = app.world().get::<Transform>(entity).unwrap();
+                let pivot = y_sort_pivot(transform.translation.xy(), offset.unwrap_or(0.0));
+                assert_eq!(pivot, Vec2::new(position.x, position.y + offset.unwrap_or(0.0)));
+                let expected_z = -(pivot.y + pivot.x * Y_SORT_X_TIE_BREAKER) / 100.0;
+                assert!((transform.translation.z - expected_z).abs() < 0.0001);
+            }
+        }
+    }
 
     #[test]
     fn flowing_water_is_enabled_only_for_water_and_keeps_its_seed() {

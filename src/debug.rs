@@ -16,10 +16,14 @@ use crate::{
         BiomeType, CHUNK_SIZE, Chunk, GenerationPhase, PhysicalWorld, WORLD_CHUNKS_PER_AXIS,
         WORLD_MAX_CHUNK, WORLD_MIN_CHUNK, WorldGenerationProgress, WorldGenerationSet,
     },
-    world_rendering::RenderWorld,
+    world_rendering::{RenderWorld, YSort, YSortOffset, systems::y_sort_pivot},
 };
 
 const WORLD_DEBUG_MAP_SIZE: u32 = WORLD_CHUNKS_PER_AXIS as u32;
+const DEBUG_PANEL_BACKGROUND: Color = Color::srgba(0.02, 0.02, 0.04, 0.72);
+
+#[derive(Default, Reflect, GizmoConfigGroup)]
+struct ZLayerGizmos;
 
 pub struct DebugPlugin;
 
@@ -28,7 +32,7 @@ impl Plugin for DebugPlugin {
         app.add_plugins(FpsOverlayPlugin {
             config: FpsOverlayConfig {
                 text_config: TextFont {
-                    font_size: FontSize::Px(42.0),
+                    font_size: FontSize::Px(16.0),
                     font: default(),
                     font_smoothing: FontSmoothing::AntiAliased,
                     ..default()
@@ -44,29 +48,84 @@ impl Plugin for DebugPlugin {
             },
         })
         .insert_resource(DisplayMode::Normal)
-        .add_systems(Startup, (debug_init, setup_world_debug_map))
+        .init_resource::<DeveloperView>()
+        .init_gizmo_group::<ZLayerGizmos>()
+        .add_systems(
+            Startup,
+            (debug_init, setup_world_debug_map, configure_z_layer_gizmos),
+        )
+        .add_systems(PostStartup, style_fps_panel)
+        .add_systems(
+            PreUpdate,
+            switch_display_modes
+                .after(bevy::input::InputSystems)
+                .before(crate::player::player_ui::handle_item_dial_input),
+        )
         .add_systems(
             Update,
             (
-                // Apply mode changes before systems decide whether to draw.
-                switch_display_modes,
                 debug_camera_view,
                 update_debug_info,
                 debug_generated_chunks,
                 update_world_debug_map,
                 debug_player_tile,
+                debug_y_sort_pivots,
             )
                 .chain()
-                .after(WorldGenerationSet),
+                .after(WorldGenerationSet)
+                .after(crate::world_rendering::systems::y_sort_system),
         );
     }
 }
 
 #[derive(Resource)]
-enum DisplayMode {
+pub(crate) enum DisplayMode {
     Normal,
     Debug,
     Developer,
+}
+
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+enum DeveloperView {
+    #[default]
+    WorldGeneration,
+    ZLayers,
+}
+
+#[derive(Component)]
+struct DebugFpsPanel;
+
+fn show_world_map(
+    mode: &DisplayMode,
+    view: DeveloperView,
+    generation: &WorldGenerationProgress,
+) -> bool {
+    if matches!(mode, DisplayMode::Developer) {
+        view == DeveloperView::WorldGeneration
+    } else {
+        !generation.is_ready()
+    }
+}
+
+fn configure_z_layer_gizmos(mut store: ResMut<GizmoConfigStore>) {
+    let (config, _) = store.config_mut::<ZLayerGizmos>();
+    config.line.width = 3.0;
+}
+
+fn style_fps_panel(mut commands: Commands, mut roots: Query<(Entity, &GlobalZIndex, &mut Node)>) {
+    for (entity, z_index, mut node) in &mut roots {
+        if z_index.0 != FPS_OVERLAY_ZINDEX {
+            continue;
+        }
+        node.top = px(12.0);
+        node.left = px(12.0);
+        node.padding = UiRect::all(px(8.0));
+        commands.entity(entity).insert((
+            DebugFpsPanel,
+            BackgroundColor(DEBUG_PANEL_BACKGROUND),
+            Visibility::Hidden,
+        ));
+    }
 }
 
 #[derive(Component)]
@@ -94,6 +153,15 @@ fn switch_display_modes(
     mut debug_map_vis: Query<&mut Visibility, (With<WorldDebugMapUi>, Without<DebugInfoText>)>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     generation: Res<WorldGenerationProgress>,
+    mut view: ResMut<DeveloperView>,
+    mut fps_panel: Query<
+        &mut Visibility,
+        (
+            With<DebugFpsPanel>,
+            Without<WorldDebugMapUi>,
+            Without<DebugInfoText>,
+        ),
+    >,
 ) {
     // F1 returns to normal; F2 and F3 progressively enable more diagnostics.
     if keyboard_input.just_pressed(KeyCode::F1) {
@@ -122,7 +190,24 @@ fn switch_display_modes(
 
         **debug_text_vis = Visibility::Inherited;
     }
-    let show_map = !generation.is_ready() || matches!(*display_mode, DisplayMode::Developer);
+    if matches!(*display_mode, DisplayMode::Developer) {
+        if keyboard_input.any_just_pressed([KeyCode::Digit1, KeyCode::Numpad1]) {
+            *view = DeveloperView::WorldGeneration;
+        } else if keyboard_input.any_just_pressed([KeyCode::Digit2, KeyCode::Numpad2]) {
+            *view = DeveloperView::ZLayers;
+        }
+    }
+    for mut visibility in &mut fps_panel {
+        let next = if matches!(*display_mode, DisplayMode::Normal) {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        if *visibility != next {
+            *visibility = next;
+        }
+    }
+    let show_map = show_world_map(&display_mode, *view, &generation);
     for mut visibility in &mut debug_map_vis {
         let next = if show_map {
             Visibility::Inherited
@@ -142,11 +227,20 @@ fn debug_init(mut commands: Commands) {
             justify: Justify::Left,
             ..default()
         },
-        // This pins the UI element to the top right of the screen
+        TextFont {
+            font_size: FontSize::Px(14.0),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        BackgroundColor(DEBUG_PANEL_BACKGROUND),
+        GlobalZIndex(FPS_OVERLAY_ZINDEX - 1),
+        // Keep the diagnostic list below the shared FPS text and graph.
         Node {
             position_type: PositionType::Absolute,
-            top: px(158.),
+            top: px(100.),
             left: px(12.),
+            max_width: px(420.),
+            padding: UiRect::all(px(8.0)),
             ..default()
         },
         Visibility::Hidden,
@@ -305,6 +399,7 @@ fn paint_world_debug_pixel(data: &mut [u8], chunk: IVec2, color: [u8; 4]) {
 
 fn update_world_debug_map(
     display_mode: Res<DisplayMode>,
+    view: Res<DeveloperView>,
     generation: Res<WorldGenerationProgress>,
     world: Res<PhysicalWorld>,
     render_world: Res<RenderWorld>,
@@ -313,7 +408,7 @@ fn update_world_debug_map(
     mut progress_text: Single<&mut Text, With<WorldDebugMapProgressText>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    if generation.is_ready() && !matches!(*display_mode, DisplayMode::Developer) {
+    if !show_world_map(&display_mode, *view, &generation) {
         return;
     }
     let status = match generation.phase {
@@ -408,6 +503,7 @@ fn update_world_debug_map(
 
 fn update_debug_info(
     display_mode: Res<DisplayMode>,
+    view: Res<DeveloperView>,
     mut debug_text: Single<&mut Text, With<DebugInfoText>>,
     world: Res<PhysicalWorld>,
     players: Query<(&Transform, &FacingDirection), With<crate::player::Player>>,
@@ -423,9 +519,17 @@ fn update_debug_info(
         let exact_world_pos = world_to_tile(bevy_pos.xy());
         let tile_pos = world_to_int_tile(bevy_pos.xy());
 
-        // Replaced {:?} with {:.2} for floating points to prevent jittering text
-        debug_text.0 = format!(
-            "Tile Position: X: {:.2}, Y: {:.2}\n\
+        let heading = if matches!(*display_mode, DisplayMode::Developer) {
+            let selected = match *view {
+                DeveloperView::WorldGeneration => "World generation",
+                DeveloperView::ZLayers => "Z layers\nRed: Y-sort pivot | Green: entity position",
+            };
+            format!("F3 DEBUG | 1: World gen | 2: Z layers\nView: {selected}")
+        } else {
+            "DEBUG".to_string()
+        };
+        let info = format!(
+            "{heading}\nTile Position: X: {:.2}, Y: {:.2}\n\
             Bevy Position: X: {:.2}, Y: {:.2}, Z: {:.2}\n\
             Biome: {:?}\n\
             Facing: {:?}\n\
@@ -442,15 +546,19 @@ fn update_debug_info(
             world.get_elevation(tile_pos),
             world.get_foliage(tile_pos)
         );
+        if debug_text.0 != info {
+            debug_text.0 = info;
+        }
     }
 }
 
 fn debug_camera_view(
     mut gizmos: Gizmos,
     display_mode: Res<DisplayMode>,
+    view: Res<DeveloperView>,
     players: Query<&Transform, With<crate::player::player_camera::PlayerCamera>>,
 ) {
-    if matches!(*display_mode, DisplayMode::Normal | DisplayMode::Debug) {
+    if !matches!(*display_mode, DisplayMode::Developer) || *view != DeveloperView::WorldGeneration {
         return;
     }
 
@@ -466,9 +574,10 @@ fn debug_camera_view(
 fn debug_generated_chunks(
     mut gizmos: Gizmos,
     display_mode: Res<DisplayMode>,
+    view: Res<DeveloperView>,
     render_world: Res<RenderWorld>,
 ) {
-    if matches!(*display_mode, DisplayMode::Normal | DisplayMode::Debug) {
+    if !matches!(*display_mode, DisplayMode::Developer) || *view != DeveloperView::WorldGeneration {
         return;
     }
 
@@ -494,9 +603,12 @@ fn debug_generated_chunks(
 fn debug_player_tile(
     mut gizmos: Gizmos,
     display_mode: Res<DisplayMode>,
+    view: Res<DeveloperView>,
     players: Query<&Transform, With<crate::player::Player>>,
 ) {
-    if matches!(*display_mode, DisplayMode::Normal) {
+    if matches!(*display_mode, DisplayMode::Normal)
+        || (matches!(*display_mode, DisplayMode::Developer) && *view == DeveloperView::ZLayers)
+    {
         return;
     }
 
@@ -514,10 +626,134 @@ fn debug_player_tile(
     }
 }
 
+/// Draw entity positions in green and Y-sort pivots in red. Gizmos are frame
+/// local, so both markers disappear immediately when leaving the Z-layer view.
+fn debug_y_sort_pivots(
+    mut gizmos: Gizmos<ZLayerGizmos>,
+    display_mode: Res<DisplayMode>,
+    view: Res<DeveloperView>,
+    entities: Query<
+        (
+            &Transform,
+            Option<&YSortOffset>,
+            Option<&ViewVisibility>,
+            Option<&InheritedVisibility>,
+        ),
+        With<YSort>,
+    >,
+) {
+    if !matches!(*display_mode, DisplayMode::Developer) || *view != DeveloperView::ZLayers {
+        return;
+    }
+    for (transform, offset, visible, inherited) in &entities {
+        if visible.is_some_and(|value| !value.get()) || inherited.is_some_and(|value| !value.get())
+        {
+            continue;
+        }
+        let position = transform.translation.xy();
+        let pivot = y_sort_pivot(position, offset.map_or(0.0, |value| value.0));
+        // A larger green dot stays visible around the red pivot at zero offset.
+        gizmos
+            .circle_2d(position, 0.5, Color::srgb(0.08, 1.0, 0.08))
+            .resolution(8);
+        gizmos
+            .circle_2d(pivot, 0.25, Color::srgb(1.0, 0.08, 0.08))
+            .resolution(8);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::world_generation::{BiomeType, CHUNK_SIZE_USIZE, Chunk, TileType};
+
+    #[test]
+    fn numbered_views_keep_fps_and_diagnostics_and_swap_only_the_overlay() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<FpsOverlayConfig>()
+            .init_resource::<DeveloperView>()
+            .init_resource::<PhysicalWorld>()
+            .insert_resource(WorldGenerationProgress {
+                phase: GenerationPhase::Ready,
+                ..default()
+            })
+            .insert_resource(DisplayMode::Normal)
+            .add_systems(Startup, (debug_init, setup_world_debug_map))
+            .add_systems(PostStartup, style_fps_panel)
+            .add_systems(Update, (switch_display_modes, update_debug_info).chain());
+        let fps_root = app
+            .world_mut()
+            .spawn((Node::default(), GlobalZIndex(FPS_OVERLAY_ZINDEX)))
+            .id();
+        app.world_mut().spawn((
+            crate::player::Player,
+            Transform::default(),
+            FacingDirection::South,
+        ));
+        let press = |app: &mut App, key| {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.reset_all();
+            input.press(key);
+            app.update();
+        };
+        let map_visible = |app: &mut App| {
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<&Visibility, With<WorldDebugMapUi>>();
+            *query.single(world).unwrap() != Visibility::Hidden
+        };
+        press(&mut app, KeyCode::Digit2);
+        assert_eq!(
+            *app.world().resource::<DeveloperView>(),
+            DeveloperView::WorldGeneration,
+            "number keys outside F3 must not change debug views"
+        );
+        press(&mut app, KeyCode::F3);
+        assert!(map_visible(&mut app));
+        for key in [KeyCode::Digit2, KeyCode::Numpad2] {
+            press(&mut app, key);
+            assert_eq!(
+                *app.world().resource::<DeveloperView>(),
+                DeveloperView::ZLayers
+            );
+            assert!(!map_visible(&mut app));
+            let fps = app.world().resource::<FpsOverlayConfig>();
+            assert!(fps.enabled && fps.frame_time_graph_config.enabled);
+            assert_eq!(
+                *app.world().get::<Visibility>(fps_root).unwrap(),
+                Visibility::Inherited
+            );
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<(&Visibility, &Text, &TextFont, &BackgroundColor), With<DebugInfoText>>();
+            let (visible, text, font, background) = query.single(world).unwrap();
+            assert_eq!(*visible, Visibility::Inherited);
+            assert!(
+                text.0.contains("Z layers")
+                    && text.0.contains("Biome:")
+                    && text.0.contains("Elevation:")
+            );
+            assert!(matches!(font.font_size, FontSize::Px(value) if value == 14.0));
+            let alpha = background.0.to_srgba().alpha;
+            assert!(alpha > 0.0 && alpha < 1.0);
+            press(&mut app, KeyCode::Numpad1);
+            assert!(map_visible(&mut app));
+        }
+        let alpha = app
+            .world()
+            .get::<BackgroundColor>(fps_root)
+            .unwrap()
+            .0
+            .to_srgba()
+            .alpha;
+        assert!(alpha > 0.0 && alpha < 1.0);
+        press(&mut app, KeyCode::F1);
+        assert!(!map_visible(&mut app));
+        assert_eq!(
+            *app.world().get::<Visibility>(fps_root).unwrap(),
+            Visibility::Hidden
+        );
+    }
 
     #[test]
     fn chunk_color_uses_the_most_common_biome_and_breaks_ties_stably() {
@@ -576,6 +812,7 @@ mod tests {
             .init_resource::<Assets<Image>>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<FpsOverlayConfig>()
+            .init_resource::<DeveloperView>()
             .init_resource::<WorldGenerationProgress>()
             .init_resource::<PhysicalWorld>()
             .init_resource::<RenderWorld>()
