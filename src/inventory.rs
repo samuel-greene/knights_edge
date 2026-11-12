@@ -3,7 +3,9 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     graphics::{animations::FacingDirection, shadow::{IndependentShadow, Shadow, ShadowFor}},
     player::{AttackCooldown, Health, Player},
-    tile_entities::{TilePos, Torch, spawn_torch},
+    tile_entities::{TilePos, Torch, spawn_berry_bush, spawn_torch},
+    world_generation::{PhysicalWorld, TileType},
+    daycycle::DayCycle,
     world_control::world_to_int_tile,
     world_rendering::YSort,
 };
@@ -16,19 +18,17 @@ impl Plugin for InventoryPlugin {
             .init_resource::<ActionNotification>()
             .add_message::<AttackEvent>()
             .add_message::<EatEvent>()
-            .add_systems(Startup, (
-                spawn_starting_ground_items,
-                setup_starting_inventory.after(crate::player::spawn_player),
-            ))
+            .add_systems(Startup, setup_starting_inventory.after(crate::player::spawn_player))
             .add_systems(Update, (
                 tick_ground_item_cooldowns,
                 animate_ground_items,
                 pickup_nearby_items,
                 cleanup_orphaned_ground_item_shadows,
-                handle_item_abilities,
                 slash_effect_lifecycle,
                 update_action_notification,
-            ));
+            ))
+            .add_systems(Update, (handle_berry_seed_planting, handle_item_abilities)
+                .run_if(crate::world_generation::world_is_ready));
     }
 }
 
@@ -41,6 +41,7 @@ pub enum ItemType {
     Sword,
     Apple,
     Berry,
+    BerrySeed,
     Potion,
     Stone,
     Fiber,
@@ -53,6 +54,7 @@ impl ItemType {
             ItemType::Sword => "Iron Sword",
             ItemType::Apple => "Red Apple",
             ItemType::Berry => "Wild Berry",
+            ItemType::BerrySeed => "Berry Seed",
             ItemType::Potion => "Health Potion",
             ItemType::Stone => "Stone",
             ItemType::Fiber => "Plant Fiber",
@@ -65,6 +67,7 @@ impl ItemType {
             ItemType::Sword => 1,
             ItemType::Apple => 16,
             ItemType::Berry => 32,
+            ItemType::BerrySeed => 32,
             ItemType::Potion => 8,
             ItemType::Stone => 64,
             ItemType::Fiber => 99,
@@ -77,6 +80,8 @@ impl ItemType {
             ItemType::Sword => "textures/items/sword/sword.png",
             ItemType::Apple => "textures/items/apple/apple.png",
             ItemType::Berry => "textures/items/berry/berry.png",
+            // Reuses the berry icon until dedicated seed art is available.
+            ItemType::BerrySeed => "textures/items/berry/berry.png",
             ItemType::Potion => "textures/items/potion/potion.png",
             ItemType::Stone => "textures/stone/stone_0.png",
             ItemType::Fiber => "textures/pink_flower/red_flower.png",
@@ -161,6 +166,10 @@ impl Default for EatAbility {
 #[derive(Component, Clone, Debug, Default)]
 pub struct PlaceAbility;
 
+/// Marks a seed item that can be planted on a suitable terrain tile.
+#[derive(Component, Clone, Debug, Default)]
+pub struct PlantSeedAbility;
+
 // ---------------------------------------------------------------------------
 // Inventory Component
 // ---------------------------------------------------------------------------
@@ -198,7 +207,7 @@ impl Inventory {
             return;
         }
         let cap = self.items.len() as i32;
-        let next = (self.selected_slot as i32 + delta).rem_euclid(cap);
+        let next = (self.selected_slot as i32).saturating_add(delta).clamp(0, cap - 1);
         self.selected_slot = next as usize;
     }
 
@@ -228,6 +237,9 @@ impl Inventory {
 // Physical Ground Items & Effects
 // ---------------------------------------------------------------------------
 
+// Let newly spawned loot remain visible before it can be automatically picked up.
+const INITIAL_PICKUP_DELAY_SECS: f32 = 0.8;
+
 #[derive(Component, Clone, Debug)]
 pub struct GroundItem {
     pub pickup_delay: Timer,
@@ -241,16 +253,17 @@ pub struct GroundItemPresentation {
 
 impl Default for GroundItem {
     fn default() -> Self {
-        Self {
-            pickup_delay: Timer::from_seconds(0.0, TimerMode::Once),
-        }
+        Self::with_delay(INITIAL_PICKUP_DELAY_SECS)
     }
 }
 
 impl GroundItem {
     pub fn with_delay(seconds: f32) -> Self {
         Self {
-            pickup_delay: Timer::from_seconds(seconds, TimerMode::Once),
+            pickup_delay: Timer::from_seconds(
+                seconds.max(INITIAL_PICKUP_DELAY_SECS),
+                TimerMode::Once,
+            ),
         }
     }
 }
@@ -292,6 +305,8 @@ impl ActionNotification {
 pub struct AttackEvent {
     pub attacker: Entity,
     pub item_entity: Entity,
+    pub origin: Vec2,
+    pub direction: Vec2,
     pub damage: f32,
     pub range: f32,
 }
@@ -329,6 +344,9 @@ pub fn spawn_inventory_item(
         ItemType::Berry => {
             entity_cmds.insert(EatAbility { heal_amount: 10.0 });
         }
+        ItemType::BerrySeed => {
+            entity_cmds.insert(PlantSeedAbility);
+        }
         ItemType::Potion => {
             entity_cmds.insert(EatAbility { heal_amount: 50.0 });
         }
@@ -348,7 +366,7 @@ pub fn spawn_inventory_item(
     entity_cmds.id()
 }
 
-/// Spawns an item on the ground in the world with an optional pickup cooldown.
+/// Spawns ground loot with an initial pickup cooldown. `delay_secs` can extend it.
 pub fn spawn_ground_item(
     commands: &mut Commands,
     asset_server: &AssetServer,
@@ -394,33 +412,6 @@ pub fn setup_starting_inventory(
 
     let sword = spawn_inventory_item(&mut commands, ItemType::Sword, 1);
     inventory.add_item(sword);
-
-    let apple = spawn_inventory_item(&mut commands, ItemType::Apple, 5);
-    inventory.add_item(apple);
-
-    let potion = spawn_inventory_item(&mut commands, ItemType::Potion, 2);
-    inventory.add_item(potion);
-
-    let torch = spawn_inventory_item(&mut commands, ItemType::Torch, 3);
-    inventory.add_item(torch);
-
-    let stone = spawn_inventory_item(&mut commands, ItemType::Stone, 12);
-    inventory.add_item(stone);
-}
-
-pub fn spawn_starting_ground_items(
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-) {
-    // Starting sword in the world (as previously located)
-    spawn_ground_item(&mut commands, &asset_server, ItemType::Sword, 1, Vec2::new(59.5, 39.5), 0.0);
-
-    // Ground items nearby to test pickup and stack merging
-    spawn_ground_item(&mut commands, &asset_server, ItemType::Apple, 3, Vec2::new(-35.0, 25.0), 0.0);
-    spawn_ground_item(&mut commands, &asset_server, ItemType::Berry, 6, Vec2::new(35.0, -25.0), 0.0);
-    spawn_ground_item(&mut commands, &asset_server, ItemType::Torch, 2, Vec2::new(15.0, 35.0), 0.0);
-    spawn_ground_item(&mut commands, &asset_server, ItemType::Stone, 8, Vec2::new(-20.0, -35.0), 0.0);
-    spawn_ground_item(&mut commands, &asset_server, ItemType::Fiber, 5, Vec2::new(45.0, 15.0), 0.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -613,7 +604,7 @@ pub fn handle_item_abilities(
     let has_place = place_abilities.get(selected_item_entity).ok();
 
     let lmb_pressed = mouse_buttons.just_pressed(MouseButton::Left) || keys.just_pressed(KeyCode::Space);
-    let rmb_pressed = mouse_buttons.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::KeyF);
+    let rmb_pressed = mouse_buttons.just_pressed(MouseButton::Right);
 
     // Primary Ability execution (LMB / Space)
     if lmb_pressed {
@@ -659,23 +650,8 @@ pub fn handle_item_abilities(
                     }
                 }
 
-                // 2. Destroy and drop placed/generated torches in range of the sword swing!
-                let mut torches_destroyed = 0;
-                for (torch_entity, torch_transform, _) in &placed_torches {
-                    let torch_pos = torch_transform.translation.xy();
-                    let diff = torch_pos - player_transform.translation.xy();
-                    if diff.length() <= att.range && (diff.normalize_or_zero().dot(dir) > 0.15 || diff.length() < 22.0) {
-                        commands.entity(torch_entity).despawn();
-                        // Drop as a Torch GroundItem with a 0.8s pickup cooldown
-                        spawn_ground_item(&mut commands, &asset_server, ItemType::Torch, 1, torch_pos, 0.8);
-                        torches_destroyed += 1;
-                    }
-                }
-
                 if let Ok(stack) = item_stacks.get(selected_item_entity) {
-                    if torches_destroyed > 0 {
-                        notification.notify(format!("Destroyed {} Torch(es)! Dropped torch item.", torches_destroyed));
-                    } else if hits > 0 {
+                    if hits > 0 {
                         notification.notify(format!("Hit {} target(s) with {}! ({:.0} dmg)", hits, stack.kind.name(), att.damage));
                     } else {
                         notification.notify(format!("Swung {}! ({:.0} dmg)", stack.kind.name(), att.damage));
@@ -685,6 +661,8 @@ pub fn handle_item_abilities(
                 attack_writer.write(AttackEvent {
                     attacker: player_entity,
                     item_entity: selected_item_entity,
+                    origin: player_transform.translation.xy(),
+                    direction: dir,
                     damage: att.damage,
                     range: att.range,
                 });
@@ -722,7 +700,7 @@ pub fn handle_item_abilities(
         }
     }
 
-    // Secondary Ability execution (RMB / KeyF)
+    // Secondary Ability execution (RMB)
     if rmb_pressed {
         if let Some(eat) = has_eat {
             trigger_eat(
@@ -751,6 +729,94 @@ pub fn handle_item_abilities(
             );
         }
     }
+}
+
+fn handle_berry_seed_planting(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mouse_buttons: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut notification: ResMut<ActionNotification>,
+    mut player_q: Query<(&Transform, &FacingDirection, &mut Inventory), With<Player>>,
+    mut item_stacks: Query<&mut ItemStack>,
+    plant_seed_abilities: Query<&PlantSeedAbility>,
+    placed_torches: Query<(Entity, &Transform, &TilePos), With<Torch>>,
+    berry_bushes: Query<&TilePos, With<crate::tile_entities::BerryBush>>,
+    world: Res<PhysicalWorld>,
+    day_cycle: Res<DayCycle>,
+) {
+    let pressed = mouse_buttons.just_pressed(MouseButton::Left)
+        || mouse_buttons.just_pressed(MouseButton::Right)
+        || keys.just_pressed(KeyCode::Space);
+    if !pressed {
+        return;
+    }
+
+    let Ok((player_transform, facing, mut inventory)) = player_q.single_mut() else {
+        return;
+    };
+    let Some(item_entity) = inventory.selected_item() else {
+        return;
+    };
+    if plant_seed_abilities.get(item_entity).is_err() {
+        return;
+    }
+
+    trigger_plant_berry_seed(
+        &mut commands,
+        &asset_server,
+        &mut notification,
+        &mut inventory,
+        item_entity,
+        player_transform.translation.xy(),
+        facing,
+        &mut item_stacks,
+        &placed_torches,
+        &berry_bushes,
+        &world,
+        day_cycle.day,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trigger_plant_berry_seed(
+    commands: &mut Commands,
+    asset_server: &AssetServer,
+    notification: &mut ActionNotification,
+    inventory: &mut Inventory,
+    item_entity: Entity,
+    player_pos: Vec2,
+    facing: &FacingDirection,
+    item_stacks: &mut Query<&mut ItemStack>,
+    placed_torches: &Query<(Entity, &Transform, &TilePos), With<Torch>>,
+    berry_bushes: &Query<&TilePos, With<crate::tile_entities::BerryBush>>,
+    world: &PhysicalWorld,
+    current_day: u32,
+) {
+    let target_tile = world_to_int_tile(player_pos) + facing.as_ivec2();
+
+    if !matches!(world.get_tile(target_tile), Some(TileType::Grass | TileType::LushGrass | TileType::TundraGrass | TileType::DryGrass | TileType::Dirt)) {
+        notification.notify("Berry seeds need grass or dirt.");
+        return;
+    }
+    if world.get_foliage(target_tile).is_some()
+        || placed_torches.iter().any(|(_, _, tile)| tile.0 == target_tile)
+        || berry_bushes.iter().any(|tile| tile.0 == target_tile)
+    {
+        notification.notify("That tile is already occupied.");
+        return;
+    }
+
+    spawn_berry_bush(commands, target_tile, current_day, asset_server);
+
+    if let Ok(mut stack) = item_stacks.get_mut(item_entity) {
+        stack.count -= 1;
+        if stack.count == 0 {
+            inventory.remove_item(item_entity);
+            commands.entity(item_entity).despawn();
+        }
+    }
+    notification.notify("Planted a berry seed. First harvest: day 10.");
 }
 
 fn trigger_place_torch(
@@ -791,7 +857,7 @@ fn trigger_place_torch(
         PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.8)),
     ));
 
-    notification.notify("Placed Torch! ('E' to toggle, attack with sword to break)");
+    notification.notify("Placed Torch! ('E' to toggle)");
 }
 
 fn trigger_eat(

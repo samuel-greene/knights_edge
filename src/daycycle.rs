@@ -6,8 +6,12 @@ pub struct DayCyclePlugin;
 impl Plugin for DayCyclePlugin {
     fn build(&self, app: &mut App) {
         app
-            .add_systems(Update, update_day_cycle)
-            .insert_resource(DayCycle { current_time: 0.25, cycle_duration_seconds: 60.0 });
+            .add_systems(Update, update_day_cycle.run_if(crate::world_generation::world_is_ready))
+            .insert_resource(DayCycle {
+                current_time: 0.25,
+                cycle_duration_seconds: 60.0,
+                day: 0,
+            });
     }
 }
 
@@ -15,6 +19,8 @@ impl Plugin for DayCyclePlugin {
 pub struct DayCycle {
     pub current_time: f32, // 0.0 to 1.0 (0.0 = Midnight, 0.5 = Noon)
     pub cycle_duration_seconds: f32, // How long a full day takes in real seconds
+    /// Completed in-game days since this play session began.
+    pub day: u32,
 }
 
 fn update_day_cycle(
@@ -23,7 +29,10 @@ fn update_day_cycle(
     mut query: Query<&mut Light2d>
 ) {
     day_cycle.current_time += time.delta().as_secs_f32() / day_cycle.cycle_duration_seconds;
-    day_cycle.current_time %= 1.0;
+    while day_cycle.current_time >= 1.0 {
+        day_cycle.current_time -= 1.0;
+        day_cycle.day = day_cycle.day.saturating_add(1);
+    }
 
     let moonlight = Color::srgba(0.40, 0.40, 0.50, 1.0);
 

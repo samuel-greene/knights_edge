@@ -1,5 +1,5 @@
-use bevy::prelude::*;
 use crate::player::{IsMoving, IsSprinting, PlayerSpeed};
+use bevy::prelude::*;
 
 #[derive(Debug, Component, Clone, Copy, PartialEq, Default, Deref, DerefMut)]
 pub struct AccumulatedInput {
@@ -13,23 +13,35 @@ pub struct PlayerController;
 pub fn accumulate_player_input(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
-    player: Single<(
-        &mut AccumulatedInput, 
-        &mut crate::physics::Velocity, 
-        &PlayerSpeed,
-        &mut IsSprinting,
-        &mut IsMoving,
-    ), With<PlayerController>>,
+    player: Single<
+        (
+            &mut AccumulatedInput,
+            &mut crate::physics::Velocity,
+            &PlayerSpeed,
+            &mut IsSprinting,
+            &mut IsMoving,
+        ),
+        With<PlayerController>,
+    >,
 ) {
-    let (mut input, mut velocity, movement_speed, mut is_sprinting, mut is_moving) = player.into_inner();
+    let (mut input, mut velocity, movement_speed, mut is_sprinting, mut is_moving) =
+        player.into_inner();
     let mut speed = movement_speed.0 * 16.0;
 
     // Read Keyboard Input
     let mut keyboard_movement = Vec2::ZERO;
-    if keyboard_input.pressed(KeyCode::KeyW) || keyboard_input.pressed(KeyCode::ArrowUp) { keyboard_movement.y += 1.0; }
-    if keyboard_input.pressed(KeyCode::KeyS) || keyboard_input.pressed(KeyCode::ArrowDown) { keyboard_movement.y -= 1.0; }
-    if keyboard_input.pressed(KeyCode::KeyA) || keyboard_input.pressed(KeyCode::ArrowLeft) { keyboard_movement.x -= 1.0; }
-    if keyboard_input.pressed(KeyCode::KeyD) || keyboard_input.pressed(KeyCode::ArrowRight) { keyboard_movement.x += 1.0; }
+    if keyboard_input.pressed(KeyCode::KeyW) || keyboard_input.pressed(KeyCode::ArrowUp) {
+        keyboard_movement.y += 1.0;
+    }
+    if keyboard_input.pressed(KeyCode::KeyS) || keyboard_input.pressed(KeyCode::ArrowDown) {
+        keyboard_movement.y -= 1.0;
+    }
+    if keyboard_input.pressed(KeyCode::KeyA) || keyboard_input.pressed(KeyCode::ArrowLeft) {
+        keyboard_movement.x -= 1.0;
+    }
+    if keyboard_input.pressed(KeyCode::KeyD) || keyboard_input.pressed(KeyCode::ArrowRight) {
+        keyboard_movement.x += 1.0;
+    }
 
     // Read Gamepad Input
     let mut gamepad_movement = Vec2::ZERO;
@@ -51,11 +63,17 @@ pub fn accumulate_player_input(
 
     input.movement = final_movement;
 
-    is_sprinting.0 = keyboard_input.pressed(KeyCode::ShiftLeft);
+    // Hold F for debug traversal at exactly four times the current terrain's
+    // sprint speed; Shift does not multiply the boost a second time.
+    let debug_boost = keyboard_input.pressed(KeyCode::KeyF);
+    is_sprinting.0 = keyboard_input.pressed(KeyCode::ShiftLeft) || debug_boost;
     is_moving.0 = input.movement != Vec2::ZERO;
 
     if is_sprinting.0 {
         speed *= 1.8;
+    }
+    if debug_boost {
+        speed *= 4.0;
     }
     // Directly set velocity for snappy control.
     // We override whatever physics friction did to us so movement feels completely tight.
@@ -64,4 +82,61 @@ pub fn accumulate_player_input(
 
 pub fn clear_input(mut input: Single<&mut AccumulatedInput>) {
     **input = AccumulatedInput::default();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::Velocity;
+
+    #[test]
+    fn holding_f_is_four_times_sprint_and_releasing_restores_normal_speed() {
+        for terrain_speed in [2.0, 4.0] {
+            let mut app = App::new();
+            app.init_resource::<ButtonInput<KeyCode>>()
+                .add_systems(Update, accumulate_player_input);
+            let player = app
+                .world_mut()
+                .spawn((
+                    PlayerController,
+                    Velocity::default(),
+                    PlayerSpeed(terrain_speed),
+                    IsSprinting(false),
+                    IsMoving(false),
+                ))
+                .id();
+            let sample = |app: &mut App, keys: &[KeyCode]| {
+                let mut keyboard = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+                keyboard.reset_all();
+                keyboard.press(KeyCode::KeyW);
+                for key in keys {
+                    keyboard.press(*key);
+                }
+                app.update();
+                app.world().get::<Velocity>(player).unwrap().0.length()
+            };
+            let walk = sample(&mut app, &[]);
+            let sprint = sample(&mut app, &[KeyCode::ShiftLeft]);
+            let boost = sample(&mut app, &[KeyCode::KeyF]);
+            assert!((sprint - walk * 1.8).abs() < 0.001);
+            assert!((boost - sprint * 4.0).abs() < 0.001);
+            assert!(app.world().get::<IsSprinting>(player).unwrap().0);
+            let both = sample(&mut app, &[KeyCode::KeyF, KeyCode::ShiftLeft]);
+            assert!((both - boost).abs() < 0.001);
+            let diagonal = sample(&mut app, &[KeyCode::KeyF, KeyCode::KeyD]);
+            assert!((diagonal - boost).abs() < 0.001);
+            let released = sample(&mut app, &[]);
+            assert!((released - walk).abs() < 0.001);
+            assert!(!app.world().get::<IsSprinting>(player).unwrap().0);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::KeyF);
+            app.update();
+            assert_eq!(app.world().get::<Velocity>(player).unwrap().0, Vec2::ZERO);
+            assert!(!app.world().get::<IsMoving>(player).unwrap().0);
+        }
+    }
 }

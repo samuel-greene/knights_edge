@@ -10,6 +10,10 @@ pub struct GrassSwayMaterial {
     #[uniform(0)]
     pub params: Vec4,
 
+    /// Temporary bend from an impact, added to the normal wind sway.
+    #[uniform(3)]
+    pub hit_bend: f32,
+
     #[texture(1)]
     #[sampler(2)]
     pub texture: Handle<Image>,

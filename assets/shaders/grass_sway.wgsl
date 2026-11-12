@@ -8,6 +8,7 @@
 @group(2) @binding(0) var<uniform> params: vec4<f32>; // x: speed, y: intensity, z: phase, w: alpha
 @group(2) @binding(1) var base_color_texture: texture_2d<f32>;
 @group(2) @binding(2) var base_color_sampler: sampler;
+@group(2) @binding(3) var<uniform> hit_bend: f32;
 
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
@@ -30,7 +31,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let wind = sin(time + phase) * intensity;
 
     // Apply the offset to the X coordinate based on how close to the top we are
-    uv.x -= wind * sway_factor;
+    uv.x -= (wind + hit_bend) * sway_factor;
 
     // Sample the texture with our distorted UVs
     let color = textureSample(base_color_texture, base_color_sampler, uv);

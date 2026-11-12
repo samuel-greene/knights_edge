@@ -8,7 +8,7 @@ pub mod player_movement_physics;
 use player_camera::*;
 
 use crate::{
-    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, shadow::Shadow}, inventory::Inventory, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::YSort
+    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, reflection::{create_reflection_quad, PlayerWaterReflections}, shadow::Shadow}, inventory::Inventory, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::YSort
 };
 
 pub struct PlayerPlugin;
@@ -16,6 +16,7 @@ pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app
+            .init_resource::<player_ui::ItemDial>()
             .add_systems(Startup, (
                 spawn_player,
                 player_ui::setup_ui
@@ -26,7 +27,7 @@ impl Plugin for PlayerPlugin {
                 (
                     (
                         // Accumulate our input before the fixed timestep loop to tell the physics simulation what it should do during the fixed timestep.
-                        player_movement_physics::accumulate_player_input,
+                        player_movement_physics::accumulate_player_input.run_if(crate::world_generation::world_is_ready),
                         // boost_forward.run_if(input_just_pressed(KeyCode::KeyL)),
                     )
                         .chain()
@@ -38,16 +39,22 @@ impl Plugin for PlayerPlugin {
                     )
                 )
             )
+            .add_systems(PreUpdate,
+                player_ui::handle_item_dial_input.after(bevy::input::InputSystems),
+            )
             .add_systems(Update, (
                 player_camera::update_camera,
-                player_ui::cycle_held_item_with_mouse_wheel,
                 update_running_sounds,
                 update_player_tile_position,
                 update_player_standing_on,
                 water_effects,
-                player_ui::update_held_item_ui,
                 player_ui::update_player_health_bar,
-            ));
+            ))
+            .add_systems(PostUpdate,
+                player_ui::update_held_item_ui
+                    .after(bevy::camera::CameraUpdateSystems)
+                    .before(bevy::ui::UiSystems::Prepare),
+            );
     }
 }
 
@@ -92,6 +99,7 @@ pub fn spawn_player(
     asset_server: Res<AssetServer>,
     mut animations: ResMut<Assets<Animation>>,
     mut atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
+    mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let image = asset_server.load("animations/player/new_8_dir_player.png");
     let spritesheet = Spritesheet::new(&image, 8, 12);
@@ -164,7 +172,7 @@ pub fn spawn_player(
 
         SpritesheetAnimation::new(idle_down), // Default starting animation
         YSort,
-        Anchor::BOTTOM_CENTER,
+        Anchor(Vec2 { x: 0.0, y: -0.35 }),
         Transform::from_xyz(0.0, 0.0, 5.0),
         
         physics::PhysicsObject,
@@ -176,10 +184,10 @@ pub fn spawn_player(
 
     e.insert((
         FacingDirection::South,
-        Shadow(Vec2::new(0., 6.)),
+        Shadow(Vec2::new(-0.5, 2.0)),
         StandingOn(TileType::Water),
         TilePosition(ivec2(0, 0)),
-        PlayerSpeed(8.0),
+        PlayerSpeed(6.0),
         IsSprinting(false),
         IsMoving(false),
         Health::new(75.0, 100.0),
@@ -188,6 +196,17 @@ pub fn spawn_player(
         Inventory::default().with_capacity(10),
         // Equipment::default()
     ));
+
+    // The player is reflected only while standing in water. Its material gets the
+    // current atlas cell every frame, so walking animations stay in sync.
+    let player_entity = e.id();
+    drop(e);
+    commands.entity(player_entity).insert(PlayerWaterReflections {
+        // Water pieces are scaled unit quads, avoiding a new mesh every frame.
+        mesh: meshes.add(create_reflection_quad(Vec2::ONE)),
+        tiles: Vec::new(),
+        entities: Vec::new(),
+    });
 
     spawn_player_camera(commands);
 }

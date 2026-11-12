@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+mod archipelago;
 mod systems;
 
 // CONSTS
@@ -11,6 +12,13 @@ mod systems;
 pub const CHUNK_SIZE: u32 = 8;
 /// How large (in tiles) an individual chunk is, in usize.
 pub const CHUNK_SIZE_USIZE: usize = CHUNK_SIZE as usize;
+/// Side length of the finite, generated world in tiles.
+pub const WORLD_SIZE_TILES: i32 = 2048;
+/// Number of generated chunks along each side of the world.
+pub const WORLD_CHUNKS_PER_AXIS: i32 = WORLD_SIZE_TILES / CHUNK_SIZE as i32;
+/// World coordinates are centered around the player's starting position.
+pub const WORLD_MIN_CHUNK: i32 = -WORLD_CHUNKS_PER_AXIS / 2;
+pub const WORLD_MAX_CHUNK: i32 = WORLD_MIN_CHUNK + WORLD_CHUNKS_PER_AXIS - 1;
 /// Render chunk sizes are set to 4 render chunks per user specified chunk.
 // const RENDER_CHUNK_SIZE: u32 = CHUNK_SIZE * 2;
 
@@ -29,6 +37,8 @@ pub enum TileType {
     Dirt,
     Stone,
     Snow,
+    TundraGrass,
+    DryGrass,
 }
 
 #[derive(Component, Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +51,7 @@ pub enum FoliageType {
     SmallCactus,
     SmallFlowers,
     TallGrass,
+    DenseGrass,
     DeadGrass,
     Stone,
 }
@@ -50,6 +61,10 @@ pub enum BiomeType {
     Ocean,
     Beach,
     ScorchedDesert,
+    Desert,
+    DryScrub,
+    Tundra,
+    Taiga,
     Plains,
     Forest,
     Snow, // Or Taiga/Tundra
@@ -246,25 +261,100 @@ impl PhysicalWorld {
 }
 
 /// Entities spawned as part of procedural chunk generation, keyed by their owner chunk.
-/// Keeping this ownership lets the streaming system remove them with the chunk.
+/// The world is finite, so these remain available for the lifetime of the session.
 #[derive(Resource, Default)]
 pub struct GeneratedChunkEntities {
     pub entities: HashMap<IVec2, Vec<Entity>>,
 }
 
+/// The complete world is prepared before gameplay, while the UI keeps drawing.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum GenerationPhase {
+    #[default]
+    Preparing,
+    Terrain,
+    Rivers,
+    Props,
+    Ready,
+}
+
+#[derive(Resource, Debug)]
+pub struct WorldGenerationProgress {
+    pub phase: GenerationPhase,
+    pub generated_chunks: usize,
+    pub total_chunks: usize,
+    pub carved_rivers: usize,
+    pub total_rivers: usize,
+    pub populated_chunks: usize,
+}
+
+impl Default for WorldGenerationProgress {
+    fn default() -> Self {
+        Self {
+            phase: GenerationPhase::Preparing,
+            generated_chunks: 0,
+            total_chunks: (WORLD_CHUNKS_PER_AXIS * WORLD_CHUNKS_PER_AXIS) as usize,
+            carved_rivers: 0,
+            total_rivers: 0,
+            populated_chunks: 0,
+        }
+    }
+}
+
+impl WorldGenerationProgress {
+    pub fn is_ready(&self) -> bool {
+        self.phase == GenerationPhase::Ready
+    }
+
+    /// Stable scan order shared by generation and the live F3 chunk map.
+    pub fn chunk_position(index: usize) -> IVec2 {
+        IVec2::new(
+            WORLD_MIN_CHUNK + (index % WORLD_CHUNKS_PER_AXIS as usize) as i32,
+            WORLD_MIN_CHUNK + (index / WORLD_CHUNKS_PER_AXIS as usize) as i32,
+        )
+    }
+}
+
+/// Optional for small standalone apps/tests that supply an already-built world.
+pub fn world_is_ready(progress: Option<Res<WorldGenerationProgress>>) -> bool {
+    progress.is_none_or(|progress| progress.is_ready())
+}
+
+#[derive(Resource)]
+struct GenerationFrameBudget {
+    max_chunks: usize,
+    duration: std::time::Duration,
+}
+
+impl Default for GenerationFrameBudget {
+    fn default() -> Self {
+        Self {
+            max_chunks: 512,
+            duration: std::time::Duration::from_millis(8),
+        }
+    }
+}
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WorldGenerationSet;
+
 pub struct WorldGenerationPlugin;
 
 impl Plugin for WorldGenerationPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(PhysicalWorld::default())
+        app.init_resource::<PhysicalWorld>()
             .init_resource::<GeneratedChunkEntities>()
+            .init_resource::<WorldGenerationProgress>()
+            .init_resource::<GenerationFrameBudget>()
+            .add_systems(
+                Startup,
+                systems::initialize_archipelago.after(crate::noise::init_noise_resources),
+            )
             .add_systems(
                 Update,
-                (
-                    systems::generate_chunks_around_player,
-                    systems::cleanup_distant_physical_chunks,
-                )
-                    .chain(),
+                systems::advance_world_generation
+                    .in_set(WorldGenerationSet)
+                    .run_if(|progress: Res<WorldGenerationProgress>| !progress.is_ready()),
             );
     }
 }
