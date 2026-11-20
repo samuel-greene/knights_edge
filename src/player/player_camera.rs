@@ -1,6 +1,9 @@
 use bevy::{post_process::effect_stack::Vignette, prelude::*};
 use bevy_light_2d::prelude::*;
 const CAMERA_DECAY_RATE: f32 = 3.5;
+const CAMERA_ZOOM_SPEED: f32 = 1.5;
+const MIN_CAMERA_SCALE: f32 = 0.125;
+const MAX_CAMERA_SCALE: f32 = 1.0;
 pub const VIGNETTE_INTENSITY: f32 = 0.6;
 
 // Player Camera Marker Component
@@ -61,6 +64,26 @@ pub fn spawn_player_camera(
     // ));
 }
 
+
+/// Hold +/- to zoom; a smaller orthographic scale brings the world closer.
+pub fn zoom_camera(
+    keyboard_input: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    mut cameras: Query<&mut Projection, With<PlayerCamera>>,
+) {
+    let zoom_in = keyboard_input.any_pressed([KeyCode::Equal, KeyCode::NumpadAdd]);
+    let zoom_out = keyboard_input.any_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]);
+    let direction = i32::from(zoom_out) - i32::from(zoom_in);
+    if direction == 0 {
+        return;
+    }
+    let factor = (direction as f32 * CAMERA_ZOOM_SPEED * time.delta_secs()).exp();
+    for mut projection in &mut cameras {
+        if let Projection::Orthographic(projection) = &mut *projection {
+            projection.scale = (projection.scale * factor).clamp(MIN_CAMERA_SCALE, MAX_CAMERA_SCALE);
+        }
+    }
+}
 
 // Systems
 pub fn update_camera(

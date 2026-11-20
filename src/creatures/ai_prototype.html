@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creature AI — throwaway state prototype</title>
+<style>
+body{font:16px system-ui;color:#e5ece7;background:#152019;max-width:900px;margin:48px auto;padding:0 24px;line-height:1.6}
+h1,h2{line-height:1.2}small,p{color:#bdccc0}button,input{font:inherit}button{border:1px solid #5b7865;background:#243c2d;color:inherit;padding:9px 14px;margin:4px;border-radius:6px;cursor:pointer}button[aria-selected=true]{background:#456f52}.cards{display:flex;gap:16px;flex-wrap:wrap}.card{background:#213027;padding:18px;border-radius:8px;flex:1;min-width:220px}dt{color:#a7bbaa}dd{margin:0 0 12px}label{display:inline-block;margin:8px}input[type=range]{width:200px}#steps button:disabled{opacity:.45;cursor:default}
+</style>
+<h1>Creature AI</h1>
+<p>Throwaway logic prototype: does a repeating daily schedule with temporary threat and mating states feel right? Explore two deer. Threats take priority; clearing an interruption resumes the current daily task.</p>
+<h2>Current state</h2>
+<div id="summary"></div><div class="cards" id="cards"></div>
+<h2>Free play</h2>
+<label>Time <input id="time" type="time" value="06:00"></label>
+<label>Mate distance <input id="distance" type="range" min="0" max="200" value="24"> <span id="distanceLabel"></span></label>
+<label><input id="available" type="checkbox" checked> Both available to mate</label>
+<div id="tasks"></div>
+<div><button data-threat="none">Remove predator</button><button data-threat="wary">Predator at 100 units</button><button data-threat="escape">Predator at 24 units</button><button id="midnight">Next midnight</button></div>
+<small>Predator approaches deer A from the opposite side to deer B. Wary radius: 128; escape radius: 48; mate radius: 32. No movement or reproduction is simulated.</small>
+<h2>Guided walkthroughs</h2>
+<div role="tablist" id="tabs"></div><p id="description"></p><div id="steps"></div>
+<script>
+// Portable, in-memory decision model. The page below only dispatches and renders.
+const schedule=[[420,'Wake'],[480,'Forage'],[720,'Rest'],[840,'Wander'],[900,'AttemptMate'],[1170,'Sleep']];
+function initial(){return {minute:360,day:0,distance:24,available:true,threat:'none'};}
+function resolve(s){
+ const task=[...schedule].reverse().find(([minute])=>minute<=s.minute)?.[1]??schedule.at(-1)[1];
+ const predatorDistance=s.threat==='none'?Infinity:s.threat==='escape'?24:100;
+ const deer=[0,s.distance].map((x,i)=>{const distance=predatorDistance+x;return {name:'Deer '+(i?'B':'A'),position:x,task,available:s.available,predatorDistance:distance,activity:distance<=48?'Escaping':distance<=128?'Wary':task,partner:null};});
+ if(s.available&&task==='AttemptMate'&&s.distance<=32&&deer.every(d=>d.activity===task))deer.forEach((d,i)=>{d.activity='Mating';d.partner=deer[1-i].name;});
+ return deer;
+}
+function reduce(s,action){return {...s,...action};}
+let state=initial(), selected=0, step=0;
+const scenarios=[
+ {name:'A full day',description:'Each task lasts until the next start time. Sleep carries across midnight.',steps:schedule.map(([minute,task])=>[`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')} ${task}`,{minute}]).concat([['Next midnight',{minute:0,day:1}],['Wake next morning',{minute:420,day:1}]])},
+ {name:'Threat interrupts mating',description:'Both deer mate only when eligible. A nearby predator interrupts the pair; removing it resumes the current scheduled task.',steps:[['Both attempt to mate',{minute:900}],['Predator approaches',{threat:'wary'}],['Predator gets closer',{threat:'escape'}],['Predator leaves',{threat:'none'}],['Sleep begins',{minute:1170}]]},
+ {name:'Mating eligibility',description:'Being in AttemptMate is insufficient: the partner must be nearby and available. A threat to just one deer breaks the pair.',steps:[['Partner too far away',{minute:900,distance:160}],['Partner approaches',{distance:24}],['Partner unavailable',{available:false}],['Partner available again',{available:true}],['Only A sees a predator',{distance:32,threat:'wary'}],['Clear threat after schedule changes',{threat:'none',minute:1170}]]}
+];
+const el=id=>document.getElementById(id);
+function dispatch(action){state=reduce(state,action);render();}
+function render(){
+ const time=`${String(Math.floor(state.minute/60)).padStart(2,'0')}:${String(state.minute%60).padStart(2,'0')}`;
+ el('summary').textContent=`Day ${state.day+1} · ${time} · Predator: ${state.threat==='none'?'absent':state.threat==='wary'?'100 units from A':'24 units from A'}`;
+ el('cards').innerHTML=resolve(state).map(d=>`<section class="card"><h2>${d.name}</h2><dl><dt>Physical position</dt><dd>${d.position}, 0</dd><dt>Scheduled task</dt><dd>${d.task}</dd><dt>Active state</dt><dd><strong>${d.activity}</strong></dd><dt>Partner</dt><dd>${d.partner??'None'}</dd><dt>Available to mate</dt><dd>${d.available?'Yes':'No'}</dd><dt>Predator distance</dt><dd>${Number.isFinite(d.predatorDistance)?d.predatorDistance+' units':'No predator'}</dd></dl></section>`).join('');
+ el('time').value=time;el('distance').value=state.distance;el('distanceLabel').textContent=state.distance+' units';el('available').checked=state.available;
+ el('description').textContent=scenarios[selected].description;
+ el('tabs').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-selected',i===selected));
+ el('steps').replaceChildren(...scenarios[selected].steps.map(([label,action],i)=>{const b=document.createElement('button');b.textContent=(i<step?'✓ ':'')+label;b.disabled=i!==step;b.onclick=()=>{step++;dispatch(action)};return b}));
+}
+schedule.forEach(([minute,task])=>{const b=document.createElement('button');b.textContent=task;b.onclick=()=>dispatch({minute});el('tasks').append(b)});
+scenarios.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s.name;b.setAttribute('role','tab');b.onclick=()=>{selected=i;step=0;state=initial();render()};el('tabs').append(b)});
+el('time').oninput=e=>{if(e.target.value){const [h,m]=e.target.value.split(':').map(Number);dispatch({minute:h*60+m})}};
+el('distance').oninput=e=>dispatch({distance:Number(e.target.value)});
+el('available').onchange=e=>dispatch({available:e.target.checked});
+document.querySelectorAll('[data-threat]').forEach(b=>b.onclick=()=>dispatch({threat:b.dataset.threat}));
+el('midnight').onclick=()=>dispatch({day:state.day+1,minute:0});
+render();
+</script>
+</html>

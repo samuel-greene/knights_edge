@@ -8,20 +8,20 @@ struct OverlayMaterial {
 
 // Must match WaterSurfaceSettings in world_rendering.rs.
 struct WaterSurfaceSettings {
-    flow_direction: vec2<f32>,
+    flow_origin: vec2<f32>,
+    tile_size: f32,
     flow_speed: f32,
     base_frequency: f32,
     pixel_size: f32,
     ridge_sharpness: f32,
     detail_multiplier: f32,
     color_levels: f32,
-    turbulence_spacing: f32,
-    turbulence_density: f32,
-    turbulence_radius: f32,
-    turbulence_frequency: f32,
-    turbulence_strength: f32,
-    seed: f32,
+    cycle_duration: f32,
+    vertical_scale: f32,
     enabled: u32,
+    shore_foam_width: f32,
+    shore_foam_strength: f32,
+    opacity: f32,
     padding: f32,
 };
 
@@ -31,14 +31,31 @@ struct WaterSurfaceSettings {
 @group(3) @binding(3) var<uniform> water: WaterSurfaceSettings;
 // RGB is the new grass palette in linear space; W is its strength (zero for other terrain).
 @group(3) @binding(4) var<uniform> grass_recolor: vec4<f32>;
+@group(3) @binding(5) var water_flow: texture_2d<f32>;
 
 fn hash22(p: vec2<f32>) -> vec2<f32> {
     let projected = vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)));
     return -1.0 + 2.0 * fract(sin(projected) * 43758.5453123);
 }
 
-fn random22(p: vec2<f32>) -> vec2<f32> {
-    return hash22(p) * 0.5 + 0.5;
+// World units per noise cell; larger values make broader patches.
+const TERRAIN_NOISE_SCALE: f32 = 32.0;
+// Subtle relative color variation. Set both strengths to zero to disable.
+const TERRAIN_BRIGHTNESS_VARIATION: f32 = 0.10;
+const TERRAIN_TINT_VARIATION: f32 = 0.025;
+
+fn terrain_color_variation(projected_position: vec2<f32>) -> vec3<f32> {
+    let projection = vec2<f32>(1.0, max(water.vertical_scale, 0.001));
+    // Each 16x16 tile spans 16 physical world units: sample at texel centers
+    // before projection so noise pixels match the artwork in either view mode.
+    let pixel_position = floor(projected_position / projection) + vec2<f32>(0.5);
+    let position = pixel_position / max(TERRAIN_NOISE_SCALE, 0.001);
+    let brightness_noise = perlin_noise(position + vec2<f32>(17.13, 83.71));
+    let tint_noise = perlin_noise(position + vec2<f32>(59.27, 11.43));
+    // Normalize the centered Perlin range before applying the color strengths.
+    let brightness = clamp((brightness_noise - 0.5) * 4.0, -1.0, 1.0) * TERRAIN_BRIGHTNESS_VARIATION;
+    let tint = clamp((tint_noise - 0.5) * 4.0, -1.0, 1.0) * TERRAIN_TINT_VARIATION;
+    return vec3<f32>(1.0 + brightness) + vec3<f32>(tint, 0.0, -tint);
 }
 
 fn perlin_noise(p: vec2<f32>) -> f32 {
@@ -57,79 +74,92 @@ fn ridged_noise(p: vec2<f32>, sharpness: f32) -> f32 {
     return pow(clamp(1.0 - abs(n), 0.0, 1.0), sharpness);
 }
 
-// Returns influence, local ripple height, and foam. Points stay fixed on the
-// riverbed; only their ripples move. Inspect adjacent cells so zones do not
-// disappear or clip when a fragment crosses a cell or tilemap boundary.
-fn turbulence_at(position: vec2<f32>, flow: vec2<f32>, time: f32) -> vec3<f32> {
-    let spacing = max(water.turbulence_spacing, 1.0);
-    // Three radii of downstream wake fit within the neighboring-cell search.
-    let radius = clamp(water.turbulence_radius, 0.01, spacing * 0.3);
-    let cell = floor(position / spacing);
-    let perpendicular = vec2<f32>(-flow.y, flow.x);
-    var result = vec3<f32>(0.0);
-    for (var y = -1; y <= 1; y = y + 1) {
-        for (var x = -1; x <= 1; x = x + 1) {
-            let candidate = cell + vec2<f32>(f32(x), f32(y));
-            let random = random22(candidate + vec2<f32>(water.seed, 19.37));
-            if random.x >= clamp(water.turbulence_density, 0.0, 1.0) {
-                continue;
-            }
-            let jitter = random22(candidate + vec2<f32>(73.1, water.seed + 47.9));
-            let point = (candidate + vec2<f32>(0.2) + jitter * 0.6) * spacing;
-            let relative = position - point;
-            let along = dot(relative, flow);
-            let across = dot(relative, perpendicular);
-            let core = 1.0 - smoothstep(radius * 0.15, radius, length(relative));
-            let downstream = smoothstep(-radius * 0.25, radius * 0.35, along)
-                * (1.0 - smoothstep(radius, radius * 3.0, along));
-            let wake_width = radius * (0.35 + 0.3 * clamp(along / (radius * 3.0), 0.0, 1.0));
-            let wake = downstream * (1.0 - smoothstep(wake_width * 0.2, wake_width, abs(across)));
-            let influence = clamp(max(core, wake * 0.75) * water.turbulence_strength, 0.0, 1.0);
-            if influence <= 0.001 {
-                continue;
-            }
-            // Finer, faster waves around the fixed obstacle, with a lateral
-            // wobble and a second layer to break up regular concentric rings.
-            let phase = random.y * 6.2831853;
-            let frequency = max(water.base_frequency, 0.0001)
-                * max(water.turbulence_frequency, 1.0) * (1.0 + jitter.x * 0.4);
-            let wobble = perpendicular * sin(along / radius * 3.0 - time * 2.5 + phase) * radius * 0.12;
-            let moving = relative + wobble - flow * time * water.flow_speed * 1.6;
-            let first = ridged_noise(moving * frequency + vec2<f32>(phase), max(water.ridge_sharpness, 0.1));
-            let second = ridged_noise(moving * frequency * 1.7 + perpendicular * time * 0.2, 2.0);
-            let height = mix(first, second, 0.4);
-            let foam = smoothstep(0.80, 0.95, height) * influence;
-            if influence > result.x {
-                result = vec3<f32>(influence, height, foam);
-            }
-        }
-    }
-    return result;
+// Shared corner velocities, bilinearly interpolated across each physical tile.
+fn sample_flow(position: vec2<f32>) -> vec2<f32> {
+    let grid = position / max(water.tile_size, 0.001) - water.flow_origin;
+    let cell = vec2<i32>(floor(grid));
+    let t = fract(grid);
+    let last = vec2<i32>(textureDimensions(water_flow)) - vec2<i32>(1);
+    let bl = textureLoad(water_flow, clamp(cell, vec2<i32>(0), last), 0).rg;
+    let br = textureLoad(water_flow, clamp(cell + vec2<i32>(1, 0), vec2<i32>(0), last), 0).rg;
+    let tl = textureLoad(water_flow, clamp(cell + vec2<i32>(0, 1), vec2<i32>(0), last), 0).rg;
+    let tr = textureLoad(water_flow, clamp(cell + vec2<i32>(1, 1), vec2<i32>(0), last), 0).rg;
+    return mix(mix(bl, br, t.x), mix(tl, tr, t.x), t.y);
 }
 
-fn water_surface(world_position: vec2<f32>) -> vec3<f32> {
-    let pixel = max(water.pixel_size, 0.25);
-    let position = floor(world_position / pixel) * pixel;
-    let direction_length = length(water.flow_direction);
-    // A zero direction falls back to +X instead of producing NaNs.
-    let flow = select(vec2<f32>(1.0, 0.0), water.flow_direction / max(direction_length, 0.0001), direction_length > 0.0001);
-    let perpendicular = vec2<f32>(-flow.y, flow.x);
+fn decode_water_tile(tile_data: vec2<f32>) -> vec3<f32> {
+    return vec3<f32>(tile_data.x, select(0.0, 1.0, tile_data.y < 0.0), abs(tile_data.y));
+}
+
+// Decode before interpolation to blend coverage and brightness independently.
+fn sample_water_tiles(position: vec2<f32>) -> vec3<f32> {
+    let grid = position / max(water.tile_size, 0.001) - water.flow_origin - vec2<f32>(0.5);
+    let cell = vec2<i32>(floor(grid));
+    let t = fract(grid);
+    let last = vec2<i32>(textureDimensions(water_flow)) - vec2<i32>(1);
+    let bl = decode_water_tile(textureLoad(water_flow, clamp(cell, vec2<i32>(0), last), 0).ba);
+    let br = decode_water_tile(textureLoad(water_flow, clamp(cell + vec2<i32>(1, 0), vec2<i32>(0), last), 0).ba);
+    let tl = decode_water_tile(textureLoad(water_flow, clamp(cell + vec2<i32>(0, 1), vec2<i32>(0), last), 0).ba);
+    let tr = decode_water_tile(textureLoad(water_flow, clamp(cell + vec2<i32>(1, 1), vec2<i32>(0), last), 0).ba);
+    return mix(mix(bl, br, t.x), mix(tl, tr, t.x), t.y);
+}
+
+fn shoreline_foam(position: vec2<f32>, wetness: f32) -> f32 {
+    let width = clamp(water.shore_foam_width, 0.0, water.tile_size * 0.3);
+    if width <= 0.0 { return 0.0; }
+    let distance = max((wetness - 0.5) * water.tile_size, 0.0);
+    // Small, continuous waves animate the foam band without introducing
+    // isolated disturbance points or marking internal water-tile boundaries.
+    let phase = fract(globals.time / max(water.cycle_duration, 0.001)) * 6.2831853;
+    let noise = perlin_noise(position * 0.12 + vec2<f32>(cos(phase), sin(phase)) * 1.5);
+    let pulse = sin((position.x + position.y) * 0.35 - phase);
+    let edge = distance + ((noise * 2.0 - 1.0) * 0.2 + pulse * 0.1) * width;
+    return (1.0 - smoothstep(0.0, width, edge)) * clamp(water.shore_foam_strength, 0.0, 1.0);
+}
+
+fn sample_water(position: vec2<f32>, velocity: vec2<f32>, elapsed: f32) -> f32 {
+    let displacement = velocity * elapsed * water.flow_speed;
+    let perpendicular = vec2<f32>(-velocity.y, velocity.x);
+    let first_position = position - displacement;
+    let second_position = position - displacement * 1.35
+        + perpendicular * elapsed * water.flow_speed * 0.25;
     let frequency = max(water.base_frequency, 0.0001);
-    let flow_offset = flow * globals.time * water.flow_speed * frequency;
-    let drift = perpendicular * globals.time * water.flow_speed * frequency * 0.25;
     let sharpness = max(water.ridge_sharpness, 0.1);
-    let first = ridged_noise(position * frequency - flow_offset, sharpness);
-    let second = ridged_noise(position * frequency * max(water.detail_multiplier, 1.0) - flow_offset * 1.35 + drift, sharpness);
-    let disturbance = turbulence_at(position, flow, globals.time);
-    let height = mix(mix(first, second, 0.45), disturbance.y, disturbance.x);
+    let first = ridged_noise(first_position * frequency, sharpness);
+    let second = ridged_noise(second_position * frequency * max(water.detail_multiplier, 1.0), sharpness);
+    return mix(first, second, 0.45);
+}
+
+struct WaterAppearance {
+    color: vec3<f32>,
+    shoreline: f32,
+    painted: f32,
+    brightness: f32,
+};
+
+fn water_surface(projected_position: vec2<f32>) -> WaterAppearance {
+    // Snap in render-world space to keep pixel blocks square, including F4.
+    // Flow vectors belong to the physical tile grid, so undo its projection
+    // for lookup and project the resulting velocity back for advection.
+    let projection = vec2<f32>(1.0, max(water.vertical_scale, 0.001));
+    let pixel = max(water.pixel_size, 0.25);
+    let position = (floor(projected_position / pixel) + vec2<f32>(0.5)) * pixel;
+    let velocity = sample_flow(position / projection) * projection;
+    let cycle = max(water.cycle_duration, 0.001);
+    let phase_a = fract(globals.time / cycle);
+    let phase_b = fract(phase_a + 0.5);
+    let water_a = sample_water(position, velocity, phase_a * cycle);
+    let water_b = sample_water(position, velocity, phase_b * cycle);
+    let blend = 1.0 - abs(phase_a * 2.0 - 1.0);
+    let height = mix(water_b, water_a, blend);
     let levels = max(water.color_levels, 1.0);
     let quantized = floor(height * levels) / levels;
-    let deep = vec3<f32>(0.08, 0.32, 0.55);
-    let shallow = vec3<f32>(0.18, 0.62, 0.82);
-    let foam = vec3<f32>(0.75, 0.94, 0.98);
-    let color = mix(deep, shallow, quantized);
-    let highlight = max(step(0.95, height), step(0.25, disturbance.z));
-    return mix(color, foam, highlight);
+    let color = mix(vec3<f32>(0.08, 0.32, 0.55), vec3<f32>(0.18, 0.62, 0.82), quantized);
+    let foam = smoothstep(0.86, 0.96, height);
+    let surface = mix(color, vec3<f32>(0.90, 0.97, 1.0), foam);
+    let samples = sample_water_tiles(position / projection);
+    let brightness = select(1.0, samples.z / max(samples.x, 0.0001), samples.x > 0.0001);
+    return WaterAppearance(surface, shoreline_foam(position / projection, samples.x), samples.y, brightness);
 }
 
 @fragment
@@ -146,21 +176,26 @@ fn fragment(in: MeshVertexOutput) -> @location(0) vec4<f32> {
     let mask = floor(color.r);
 
     if water.enabled != 0u {
-        // Keep the dual-grid shoreline artwork and alpha. Procedural water
-        // replaces only the red overlay mask, including at river banks.
-        return vec4<f32>(mix(color.rgb, water_surface(world_position), mask), color.a);
+        // Paint foam across the shoreline artwork too, keeping its alpha so
+        // white water stays clipped to the existing dual-grid shore shape.
+        let surface = water_surface(world_position);
+        let body = mix(color.rgb, surface.color, mask) * surface.brightness;
+        let base_opacity = clamp(water.opacity, 0.0, 1.0);
+        let water_opacity = mix(base_opacity, min(base_opacity, 0.30), surface.painted);
+        let opacity = mix(water_opacity, 1.0, surface.shoreline);
+        return vec4<f32>(mix(body, vec3<f32>(0.96, 0.99, 1.0), surface.shoreline), color.a * opacity);
     }
 
     let raw_uv = fract(world_position * material.scale);
     let overlay_uv = vec2<f32>(raw_uv.x, 1.0 - raw_uv.y);
     let overlay_color = textureSample(overlay_texture, overlay_sampler, overlay_uv);
-    let surface = mix(color, overlay_color, mask);
+    var surface = mix(color, overlay_color, mask);
     if grass_recolor.w > 0.0 {
         // Recolor both the texture body and its edge artwork. Luminance keeps
         // the original pixel pattern, highlights and dark grass outlines.
         let luminance = dot(surface.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
         let recolored = clamp(grass_recolor.rgb * (luminance / 0.25), vec3<f32>(0.0), vec3<f32>(1.0));
-        return vec4<f32>(mix(surface.rgb, recolored, grass_recolor.w), surface.a);
+        surface = vec4<f32>(mix(surface.rgb, recolored, grass_recolor.w), surface.a);
     }
-    return surface;
+    return vec4<f32>(clamp(surface.rgb * terrain_color_variation(world_position), vec3<f32>(0.0), vec3<f32>(1.0)), surface.a);
 }

@@ -1,6 +1,6 @@
 use crate::{
     world_control::world_to_int_tile,
-    world_generation::{CHUNK_SIZE, Chunk, PhysicalWorld, TileType},
+    world_generation::{CHUNK_SIZE, Chunk, MAX_ELEVATION, MIN_ELEVATION, PhysicalWorld, TileType},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -16,7 +16,7 @@ const MINIMAP_DISPLAY_SIZE: f32 = 288.0;
 const TILES_PER_PIXEL: i32 = 3;
 /// Minimap color at sea level, used for the shallowest water.
 const SHALLOW_WATER_COLOR: [u8; 3] = [35, 128, 190];
-/// Minimap color at the ocean-floor limit (-128 elevation).
+/// Minimap color at the ocean-floor limit.
 const DEEP_WATER_COLOR: [u8; 3] = [6, 30, 82];
 
 #[derive(Resource)]
@@ -127,7 +127,7 @@ fn update_minimap_texture(
             let chunk_pos = target_tile.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
             if chunk_pos != cached_chunk_pos {
                 cached_chunk_pos = chunk_pos;
-                cached_chunk = physical_world.iter_chunks().get(&chunk_pos);
+                cached_chunk = physical_world.chunk(chunk_pos);
             }
 
             let mut color = [0, 0, 0, 0];
@@ -162,9 +162,9 @@ fn minimap_sample_center(player_tile: IVec2) -> IVec2 {
     player_tile.div_euclid(IVec2::splat(TILES_PER_PIXEL)) * TILES_PER_PIXEL
 }
 
-fn get_water_depth_color(elevation: f32) -> [u8; 4] {
-    // Sea level (0) is a clear shoreline blue; -128 is the darkest ocean.
-    let depth = (-elevation / 128.0).clamp(0.0, 1.0);
+fn get_water_depth_color(elevation: i32) -> [u8; 4] {
+    // Sea level is a clear shoreline blue; the ocean floor is darkest.
+    let depth = (elevation as f32 / MIN_ELEVATION as f32).clamp(0.0, 1.0);
     let depth = depth * depth * (3.0 - 2.0 * depth);
     [
         lerp_channel(SHALLOW_WATER_COLOR[0], DEEP_WATER_COLOR[0], depth),
@@ -178,9 +178,9 @@ fn lerp_channel(start: u8, end: u8, amount: f32) -> u8 {
     (start as f32 + (end as f32 - start as f32) * amount) as u8
 }
 
-fn apply_altitude_darkening(color: [u8; 4], elevation: f32) -> [u8; 4] {
-    // Normalize the land portion of the -128..256 elevation range.
-    let norm_elevation = (elevation / 256.0).clamp(0.0, 1.0);
+fn apply_altitude_darkening(color: [u8; 4], elevation: i32) -> [u8; 4] {
+    // Normalize against the same height range used by terrain generation.
+    let norm_elevation = (elevation as f32 / MAX_ELEVATION as f32).clamp(0.0, 1.0);
 
     // Sea level = 100% brightness; the highest peaks = 30% brightness.
     let dark_factor = 1.0 - (norm_elevation * 0.7);
@@ -255,7 +255,7 @@ mod render_tests {
         for cy in -2..=2 {
             for cx in -2..=2 {
                 let mut chunk = Chunk {
-                    elevation: [[0.0; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                    elevation: [[0; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
                     tiles: [[TileType::Grass; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
                     foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
                     biome: [[BiomeType::Plains; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
@@ -264,7 +264,7 @@ mod render_tests {
                     for x in 0..CHUNK_SIZE_USIZE {
                         let tile_x = cx * CHUNK_SIZE as i32 + x as i32;
                         let tile_y = cy * CHUNK_SIZE as i32 + y as i32;
-                        chunk.elevation[y][x] = (tile_x + 3 * tile_y).rem_euclid(256) as f32;
+                        chunk.elevation[y][x] = (tile_x + 3 * tile_y).rem_euclid(MAX_ELEVATION + 1);
                     }
                 }
                 world.insert_chunk(IVec2::new(cx, cy), chunk);

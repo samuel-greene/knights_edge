@@ -1,13 +1,14 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
+    foliage::BerryGrowth,
     graphics::{animations::FacingDirection, shadow::{IndependentShadow, Shadow, ShadowFor}},
     player::{AttackCooldown, Health, Player},
-    tile_entities::{TilePos, Torch, spawn_berry_bush, spawn_torch},
+    tile_entities::{TilePos, Torch, spawn_torch},
     world_generation::{PhysicalWorld, TileType},
     daycycle::DayCycle,
     world_control::world_to_int_tile,
-    world_rendering::YSort,
+    world_rendering::{DirtyFoliageUpdate, YSort, tile_selection::dirty_foliage_update},
 };
 
 pub struct InventoryPlugin;
@@ -27,7 +28,8 @@ impl Plugin for InventoryPlugin {
                 slash_effect_lifecycle,
                 update_action_notification,
             ))
-            .add_systems(Update, (handle_berry_seed_planting, handle_item_abilities)
+            .add_systems(Update, (handle_berry_seed_planting.before(dirty_foliage_update), handle_item_abilities)
+                .run_if(crate::world_editor::gameplay_actions_enabled)
                 .run_if(crate::world_generation::world_is_ready));
     }
 }
@@ -733,7 +735,6 @@ pub fn handle_item_abilities(
 
 fn handle_berry_seed_planting(
     mut commands: Commands,
-    asset_server: Res<AssetServer>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut notification: ResMut<ActionNotification>,
@@ -741,8 +742,8 @@ fn handle_berry_seed_planting(
     mut item_stacks: Query<&mut ItemStack>,
     plant_seed_abilities: Query<&PlantSeedAbility>,
     placed_torches: Query<(Entity, &Transform, &TilePos), With<Torch>>,
-    berry_bushes: Query<&TilePos, With<crate::tile_entities::BerryBush>>,
-    world: Res<PhysicalWorld>,
+    mut world: ResMut<PhysicalWorld>,
+    mut foliage_updates: MessageWriter<DirtyFoliageUpdate>,
     day_cycle: Res<DayCycle>,
 ) {
     let pressed = mouse_buttons.just_pressed(MouseButton::Left)
@@ -762,52 +763,23 @@ fn handle_berry_seed_planting(
         return;
     }
 
-    trigger_plant_berry_seed(
-        &mut commands,
-        &asset_server,
-        &mut notification,
-        &mut inventory,
-        item_entity,
-        player_transform.translation.xy(),
-        facing,
-        &mut item_stacks,
-        &placed_torches,
-        &berry_bushes,
-        &world,
-        day_cycle.day,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn trigger_plant_berry_seed(
-    commands: &mut Commands,
-    asset_server: &AssetServer,
-    notification: &mut ActionNotification,
-    inventory: &mut Inventory,
-    item_entity: Entity,
-    player_pos: Vec2,
-    facing: &FacingDirection,
-    item_stacks: &mut Query<&mut ItemStack>,
-    placed_torches: &Query<(Entity, &Transform, &TilePos), With<Torch>>,
-    berry_bushes: &Query<&TilePos, With<crate::tile_entities::BerryBush>>,
-    world: &PhysicalWorld,
-    current_day: u32,
-) {
-    let target_tile = world_to_int_tile(player_pos) + facing.as_ivec2();
+    let target_tile = world_to_int_tile(player_transform.translation.xy()) + facing.as_ivec2();
 
     if !matches!(world.get_tile(target_tile), Some(TileType::Grass | TileType::LushGrass | TileType::TundraGrass | TileType::DryGrass | TileType::Dirt)) {
         notification.notify("Berry seeds need grass or dirt.");
         return;
     }
     if world.get_foliage(target_tile).is_some()
+        || world.get_template_sprite(target_tile).is_some()
         || placed_torches.iter().any(|(_, _, tile)| tile.0 == target_tile)
-        || berry_bushes.iter().any(|tile| tile.0 == target_tile)
     {
         notification.notify("That tile is already occupied.");
         return;
     }
 
-    spawn_berry_bush(commands, target_tile, current_day, asset_server);
+    let growth = BerryGrowth::planted(target_tile, day_cycle.day);
+    world.set_berry_bush(target_tile, growth);
+    foliage_updates.write(DirtyFoliageUpdate(target_tile));
 
     if let Ok(mut stack) = item_stacks.get_mut(item_entity) {
         stack.count -= 1;
@@ -816,7 +788,8 @@ fn trigger_plant_berry_seed(
             commands.entity(item_entity).despawn();
         }
     }
-    notification.notify("Planted a berry seed. First harvest: day 10.");
+    let remaining = growth.ripe_on().saturating_sub(day_cycle.day);
+    notification.notify(format!("Planted a berry seed. First fruit in {remaining} day(s)."));
 }
 
 fn trigger_place_torch(

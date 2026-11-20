@@ -526,7 +526,14 @@ mod tests {
         let mut items = inventory(10);
         items.selected_slot = 5;
         let player = app.world_mut().spawn((Player, items)).id();
-        for key in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Numpad1, KeyCode::Numpad2] {
+        for key in [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Numpad1,
+            KeyCode::Numpad2,
+            KeyCode::Numpad3,
+        ] {
             let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             input.reset_all();
             input.press(key);

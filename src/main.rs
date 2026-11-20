@@ -11,16 +11,23 @@ mod player;
 mod noise;
 mod physics;
 mod world_control;
+mod world_editor;
 mod debug;
 mod tile_entities;
+mod foliage;
 mod inventory;
 mod minimap;
 mod daycycle;
 mod creatures;
+mod common;
 
 use graphics::*;
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--creature-ai-prototype") {
+        creatures::ai_prototype::run();
+        return;
+    }
     App::new()
         .add_plugins((
             DefaultPlugins
@@ -44,6 +51,7 @@ fn main() {
         ))
         // .add_plugins(Light2dPlugin)
         .insert_resource(WinitSettings::continuous())
+        .insert_resource(world_generation::WorldGenerationMode::from_args(std::env::args()))
         .add_plugins((
             noise::NoisePlugin,
             animations::AnimationPlugin,
@@ -58,7 +66,9 @@ fn main() {
             inventory::InventoryPlugin,
             minimap::MinimapPlugin,
             daycycle::DayCyclePlugin,
-            creatures::CreaturePlugin
+            creatures::CreaturePlugin,
+            creatures::CreatureWorldPlugin
         ))
+        .add_plugins(world_editor::WorldEditorPlugin)
         .run();
 }

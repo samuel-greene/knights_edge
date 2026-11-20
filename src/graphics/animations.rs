@@ -3,7 +3,7 @@ use bevy_spritesheet_animation::prelude::*;
 
 use crate::{
     physics::Velocity,
-    player::{IsMoving, IsSprinting},
+    player::{IsMoving, IsSprinting, PlayerVisuals},
 };
 // Adjust these imports to match your project's exact structure
 
@@ -141,19 +141,25 @@ pub fn sync_facing_with_velocity(mut query: Query<(&Velocity, &mut FacingDirecti
 // }
 
 pub fn animate_directional_entities(
-    mut query: Query<(
+    query: Query<(
+        Entity,
         &FacingDirection,
         &AnimationState,
         &DirectionalAnimationSet,
         &IsSprinting, // Pull in our new component optionally
         &IsMoving,
-        &mut SpritesheetAnimation,
+        Option<&PlayerVisuals>,
     )>,
+    mut animations: Query<&mut SpritesheetAnimation>,
 ) {
-    for (facing, anim_state, anim_set, is_sprinting, is_moving, mut sprite_anim) in &mut query {
+    for (entity, facing, anim_state, anim_set, is_sprinting, is_moving, visuals) in &query {
         if *anim_state != AnimationState::Locomotion {
             continue;
         }
+        let sprite = visuals.map_or(entity, |visuals| visuals.sprite);
+        let Ok(mut sprite_anim) = animations.get_mut(sprite) else {
+            continue;
+        };
 
         // Check if the entity is physically moving to avoid running animations against walls
         let target_anim = match (is_moving.0, is_sprinting.0, &facing) {

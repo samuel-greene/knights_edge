@@ -11,6 +11,7 @@ impl Plugin for DayCyclePlugin {
                 current_time: 0.25,
                 cycle_duration_seconds: 60.0,
                 day: 0,
+                enabled: false
             });
     }
 }
@@ -21,13 +22,17 @@ pub struct DayCycle {
     pub cycle_duration_seconds: f32, // How long a full day takes in real seconds
     /// Completed in-game days since this play session began.
     pub day: u32,
+    pub enabled: bool
 }
 
-fn update_day_cycle(
+pub(crate) fn update_day_cycle(
     time: Res<Time>,
     mut day_cycle: ResMut<DayCycle>,
     mut query: Query<&mut Light2d>
 ) {
+    if !day_cycle.enabled {
+        return
+    }
     day_cycle.current_time += time.delta().as_secs_f32() / day_cycle.cycle_duration_seconds;
     while day_cycle.current_time >= 1.0 {
         day_cycle.current_time -= 1.0;

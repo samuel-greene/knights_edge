@@ -3,7 +3,7 @@ use fastnoise_lite::*;
 
 use crate::world_generation::{CHUNK_SIZE, CHUNK_SIZE_USIZE};
 
-/// Fixed world seed so the chosen archipelago stays consistent between launches.
+/// Fixed world seed
 pub const WORLD_SEED: i32 = 846_219;
 
 pub struct NoisePlugin;
@@ -24,7 +24,9 @@ pub struct WorldNoiseFunctions {
     moisture_noise: FastNoiseLite,
 }
 impl WorldNoiseFunctions {
-    pub fn gen_chunk_height(
+    /// Normalized floating-point detail for broad terrain hills (-1..1).
+    /// Terrain shaping applies its amplitude before rounding the final height.
+    pub fn gen_chunk_height_detail(
         &self,
         chunk_coord: IVec2,
     ) -> [[f32; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE] {
@@ -40,10 +42,7 @@ impl WorldNoiseFunctions {
                 // Domain warp
                 let (dx, dy) = self.elevation_noise.domain_warp_2d(global_x, global_y);
 
-                let negative_1_to_1 = self.elevation_noise.get_noise_2d(dx, dy);
-                // Remap the -1..1 range data to the 0..1 range:
-                // noise_data[y][x] = (negative_1_to_1 + 1.) / 2.;
-                noise_data[y][x] = negative_1_to_1 * 128.;
+                noise_data[y][x] = self.elevation_noise.get_noise_2d(dx, dy);
             }
         }
         noise_data
@@ -116,16 +115,18 @@ impl WorldNoiseFunctions {
     pub fn new(seed: i32) -> Self {
         let mut elevation_noise = FastNoiseLite::with_seed(seed);
         elevation_noise.set_noise_type(Some(NoiseType::OpenSimplex2));
-        elevation_noise.set_frequency(Some(0.008));
+        // Finer hill contours with diminishing octave amplitudes retain gentle
+        // slopes; shoreline detail is shaped separately by the archipelago.
+        elevation_noise.set_frequency(Some(0.0016));
 
         elevation_noise.set_fractal_type(Some(FractalType::FBm));
-        elevation_noise.set_fractal_octaves(Some(5));
+        elevation_noise.set_fractal_octaves(Some(4));
         elevation_noise.set_fractal_lacunarity(Some(2.0));
-        elevation_noise.set_fractal_gain(Some(0.5));
+        elevation_noise.set_fractal_gain(Some(0.35));
         elevation_noise.set_fractal_weighted_strength(Some(0.0));
 
         elevation_noise.set_domain_warp_type(Some(DomainWarpType::OpenSimplex2Reduced));
-        elevation_noise.set_domain_warp_amp(Some(50.0));
+        elevation_noise.set_domain_warp_amp(Some(40.0));
 
         let mut moisture_noise = FastNoiseLite::with_seed(seed.wrapping_add(2));
         moisture_noise.set_noise_type(Some(NoiseType::OpenSimplex2));
@@ -175,7 +176,7 @@ impl WorldNoiseFunctions {
 
 pub fn init_noise_resources(mut commands: Commands) {
     let seed = WORLD_SEED;
-    info!("Generating archipelago with seed {seed}");
+    info!("Generating world with seed {seed}");
     commands.insert_resource(WorldNoiseFunctions::new(seed));
 }
 

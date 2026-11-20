@@ -1,12 +1,15 @@
-use bevy::{asset::RenderAssetUsages, mesh::Indices, prelude::*};
+use bevy::{asset::RenderAssetUsages, mesh::Indices, prelude::*, sprite::Anchor};
 use bevy_ecs_tilemap::prelude::*;
 // use bevy_light_2d::prelude::*;
 use super::*;
 use crate::{
     assets::load_random_from_asset_dir,
+    daycycle::DayCycle,
+    foliage::berry_sprite,
     graphics::{fade_effect::FadeNearPlayer, shadow::Shadow, sway::GrassSwayMaterial},
     player::player_camera::PlayerCamera,
-    world_control::world_to_chunk,
+    tile_entities::{Interactable, TilePos as FoliageTilePos},
+    world_control::{tile_to_world, world_to_chunk},
     world_generation::*,
 };
 use std::collections::HashMap;
@@ -30,6 +33,7 @@ pub fn render_chunk_requests(
     mut chunk_messages: MessageReader<RenderChunkRequest>,
     mut render_world: ResMut<RenderWorld>,
     physical_world: Res<PhysicalWorld>,
+    clock: Res<DayCycle>,
     materials: Res<GlobalMaterials>,
     tile_rendering_mode: Res<TileRenderingMode>,
     mut dirty_tiles: ResMut<DirtyTiles>,
@@ -37,6 +41,8 @@ pub fn render_chunk_requests(
     mut sway_materials: ResMut<Assets<GrassSwayMaterial>>,
     // --- NEW ---
     mut foliage_cache: ResMut<FoliageAssets>,
+    mut water_materials: ResMut<Assets<BasicTileMapOverlayMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     for request in chunk_messages.read() {
         let chunk_pos = request.0;
@@ -54,6 +60,17 @@ pub fn render_chunk_requests(
         let tundra_grass_map = commands.spawn_empty().id();
         let dry_grass_map = commands.spawn_empty().id();
         let water_map = commands.spawn_empty().id();
+        commands
+            .entity(water_map)
+            .insert(super::water::WaterFlowMap(chunk_pos));
+        let water_material = super::water::create_chunk_water_material(
+            &physical_world,
+            chunk_pos,
+            *tile_rendering_mode,
+            &materials.water,
+            &mut water_materials,
+            &mut images,
+        );
         let sand_map = commands.spawn_empty().id();
         let dirt_map = commands.spawn_empty().id();
         let stone_map = commands.spawn_empty().id();
@@ -116,20 +133,17 @@ pub fn render_chunk_requests(
 
                 dirty_tiles.0.insert(global_tile_pos);
 
-                let foliage_option = physical_world.get_foliage(global_tile_pos);
-                if let Some(foliage_type) = foliage_option {
-                    foliage_entities.insert(
-                        IVec2::new(x as i32, y as i32),
-                        spawn_foliage(
-                            &mut commands,
-                            &asset_server,
-                            &mut meshes,
-                            &mut sway_materials,
-                            &mut foliage_cache, // Pass the cache in
-                            global_tile_pos,
-                            foliage_type,
-                        ),
-                    );
+                if let Some(prop) = spawn_tile_prop(
+                    &mut commands,
+                    &asset_server,
+                    &mut meshes,
+                    &mut sway_materials,
+                    &mut foliage_cache,
+                    &physical_world,
+                    global_tile_pos,
+                    clock.day,
+                ) {
+                    foliage_entities.insert(IVec2::new(x as i32, y as i32), prop);
                 }
             }
         }
@@ -203,23 +217,23 @@ pub fn render_chunk_requests(
             (
                 water_map,
                 water_storage,
-                Some(materials.water.clone()),
+                Some(water_material),
                 "tilesets/water_tile_set_masked.png".to_string(),
-                TERRAIN_FLOOR_Z + 1,
+                WATER_SURFACE_Z,
             ),
             (
                 sand_map,
                 sand_storage,
                 None,
                 "tilesets/sand_tile_set.png".to_string(),
-                TERRAIN_FLOOR_Z + 3,
+                TERRAIN_FLOOR_Z + 2,
             ),
             (
                 dirt_map,
                 dirt_storage,
                 Some(materials.dirt.clone()),
                 "tilesets/dirt_tile_set.png".to_string(),
-                TERRAIN_FLOOR_Z + 2,
+                TERRAIN_FLOOR_Z + 1,
             ),
             (
                 stone_map,
@@ -244,6 +258,54 @@ pub fn render_chunk_requests(
             layers,
             *tile_rendering_mode,
         );
+    }
+}
+
+pub(super) fn spawn_painted_water_tilemaps(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    dirty_tiles: Res<DirtyTiles>,
+    physical: Res<PhysicalWorld>,
+    mut rendered: ResMut<RenderWorld>,
+    mode: Res<TileRenderingMode>,
+    water_materials: Query<&MaterialTilemapHandle<BasicTileMapOverlayMaterial>>,
+) {
+    for &position in &dirty_tiles.0 {
+        let chunk = position.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let Some(render) = rendered.chunks.get_mut(&chunk) else {
+            continue;
+        };
+        if render.painted_water_map.is_some()
+            || !super::tile_selection::DUAL_GRID_OFFSETS
+                .iter()
+                .any(|offset| physical.has_painted_water(position + *offset))
+        {
+            continue;
+        }
+        let Ok(material) = water_materials.get(render.water_map) else {
+            continue;
+        };
+        let map = commands.spawn_empty().id();
+        let mut storage = TileStorage::empty(TilemapSize::new(CHUNK_SIZE, CHUNK_SIZE));
+        for y in 0..CHUNK_SIZE {
+            for x in 0..CHUNK_SIZE {
+                spawn_tile_entity(&mut commands, TilePos::new(x, y), map, &mut storage);
+            }
+        }
+        spawn_tile_maps(
+            &mut commands,
+            &assets,
+            chunk * CHUNK_SIZE as i32,
+            vec![(
+                map,
+                storage,
+                Some(material.clone()),
+                "tilesets/water_tile_set_masked.png".into(),
+                PAINTED_WATER_SURFACE_Z,
+            )],
+            *mode,
+        );
+        render.painted_water_map = Some(map);
     }
 }
 
@@ -350,33 +412,60 @@ pub fn toggle_tile_rendering_mode(
     mut tile_rendering_mode: ResMut<TileRenderingMode>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mut tilemaps: Query<(&TerrainTilemapOrigin, &mut Transform)>,
+    mut materials: ResMut<Assets<BasicTileMapOverlayMaterial>>,
 ) {
     if !keyboard_input.just_pressed(KeyCode::F4) {
         return;
     }
 
     *tile_rendering_mode = tile_rendering_mode.toggled();
+    for (_, material) in materials.iter_mut() {
+        if material.water.enabled != 0 {
+            material.water.vertical_scale = tile_rendering_mode.vertical_scale();
+        }
+    }
     for (origin, mut transform) in &mut tilemaps {
         let z = transform.translation.z;
         *transform = terrain_tilemap_transform(origin.0, z, *tile_rendering_mode);
     }
 }
 
+fn camera_chunk_bounds(
+    transform: &Transform,
+    projection: &Projection,
+    mode: TileRenderingMode,
+) -> Option<(IVec2, IVec2)> {
+    let Projection::Orthographic(projection) = projection else {
+        return None;
+    };
+    let scale = Vec2::new(1.0, mode.vertical_scale());
+    // One chunk of padding covers sprites overhanging a tile and camera motion
+    // before the projection's viewport area refreshes in PostUpdate.
+    let minimum =
+        world_to_chunk((transform.translation.xy() + projection.area.min) / scale) - IVec2::ONE;
+    let maximum =
+        world_to_chunk((transform.translation.xy() + projection.area.max) / scale) + IVec2::ONE;
+    Some((
+        minimum.max(IVec2::splat(WORLD_MIN_CHUNK)),
+        maximum.min(IVec2::splat(WORLD_MAX_CHUNK)),
+    ))
+}
+
 pub fn cleanup_distant_chunks(
     mut commands: Commands,
     mut render_world: ResMut<RenderWorld>,
-    player_query: Query<&Transform, With<PlayerCamera>>,
+    player_query: Query<(&Transform, &Projection), With<PlayerCamera>>,
+    mode: Res<TileRenderingMode>,
 ) {
-    let Ok(player_transform) = player_query.single() else {
+    let Ok((transform, projection)) = player_query.single() else {
         return;
     };
-    let player_chunk = world_to_chunk(player_transform.translation.truncate());
-
-    let render_distance = 3; // Adjust based on screen size
+    let Some((minimum, maximum)) = camera_chunk_bounds(transform, projection, *mode) else {
+        return;
+    };
 
     render_world.chunks.retain(|&pos, entities| {
-        let dist = (pos - player_chunk).abs();
-        if dist.x > render_distance || dist.y > render_distance {
+        if pos.x < minimum.x || pos.x > maximum.x || pos.y < minimum.y || pos.y > maximum.y {
             entities.despawn_all(&mut commands);
             false
         } else {
@@ -386,20 +475,22 @@ pub fn cleanup_distant_chunks(
 }
 
 pub fn render_nearby_chunks(
-    player_query: Query<&Transform, With<PlayerCamera>>,
+    player_query: Query<(&Transform, &Projection), With<PlayerCamera>>,
+    mode: Res<TileRenderingMode>,
     render_world: Res<RenderWorld>,
     physical_world: Res<PhysicalWorld>,
     mut chunk_requests: MessageWriter<RenderChunkRequest>,
 ) {
-    let Ok(player_transform) = player_query.single() else {
+    let Ok((transform, projection)) = player_query.single() else {
+        return;
+    };
+    let Some((minimum, maximum)) = camera_chunk_bounds(transform, projection, *mode) else {
         return;
     };
 
-    let player_chunk = world_to_chunk(player_transform.translation.truncate());
-
-    for x in -3..3 {
-        for y in -3..2 {
-            let chunk_pos = player_chunk + IVec2::new(x, y);
+    for x in minimum.x..=maximum.x {
+        for y in minimum.y..=maximum.y {
+            let chunk_pos = IVec2::new(x, y);
 
             if !render_world.is_rendered(chunk_pos) && physical_world.chunk_exists(chunk_pos) {
                 chunk_requests.write(RenderChunkRequest(chunk_pos));
@@ -440,11 +531,8 @@ pub fn shader_startup(
             ..default()
         }));
     let water_handle = MaterialTilemapHandle::from(materials.add(BasicTileMapOverlayMaterial {
-        scale: 0.006944444, // scale (1/144)
-        mask_overlay: asset_server.load("tilesets/water_overlay.png"),
         water: WaterSurfaceSettings {
             enabled: 1,
-            seed: rand::random::<f32>() * 4096.0,
             ..default()
         },
         ..default()
@@ -471,14 +559,62 @@ pub fn shader_startup(
     });
 }
 
-pub fn spawn_foliage(
+pub(super) fn spawn_tile_prop(
     commands: &mut Commands,
     asset_server: &AssetServer,
-    meshes: &mut ResMut<Assets<Mesh>>,
-    sway_materials: &mut ResMut<Assets<GrassSwayMaterial>>,
-    foliage_cache: &mut ResMut<FoliageAssets>, // <--- NEW
+    meshes: &mut Assets<Mesh>,
+    sway_materials: &mut Assets<GrassSwayMaterial>,
+    foliage_cache: &mut FoliageAssets,
+    world: &PhysicalWorld,
+    position: IVec2,
+    day: u32,
+) -> Option<Entity> {
+    if let Some(prop) = world.template_prop(position)
+        && let Some(path) = prop.sprite()
+    {
+        let center = tile_to_world(position);
+        let submerged = matches!(prop, crate::world_generation::templates::TemplateProp::SubmergedSprite(_))
+            && world.get_tile(position) == Some(TileType::Water);
+        let z = if submerged {
+            water_surface_z_at(world, position) - 0.25
+        } else {
+            y_sort_z(center)
+        };
+        let mut sprite = commands.spawn((
+            Sprite::from_image(asset_server.load(path.to_owned())),
+            Anchor::BOTTOM_CENTER,
+            Transform::from_translation(center.extend(z)),
+        ));
+        if !submerged {
+            sprite.insert(YSort);
+        }
+        return Some(sprite.id());
+    }
+    world.get_foliage(position).map(|foliage| {
+        spawn_foliage(
+            commands,
+            asset_server,
+            meshes,
+            sway_materials,
+            foliage_cache,
+            position,
+            foliage,
+            world,
+            day,
+        )
+    })
+}
+
+fn spawn_foliage(
+    commands: &mut Commands,
+    asset_server: &AssetServer,
+    meshes: &mut Assets<Mesh>,
+    sway_materials: &mut Assets<GrassSwayMaterial>,
+    foliage_cache: &mut FoliageAssets,
     global_tile_pos: IVec2,
     foliage_type: FoliageType,
+    world: &PhysicalWorld,
+    day: u32,
 ) -> Entity {
     let true_position = global_tile_pos.as_vec2() * TILE_SIZE;
     let position_offset = foliage_position_offset(global_tile_pos);
@@ -503,6 +639,22 @@ pub fn spawn_foliage(
     let mut fades_near_player = false;
 
     match foliage_type {
+        FoliageType::BerryBush => {
+            let center = tile_to_world(global_tile_pos);
+            let growth = world.berry_growth(global_tile_pos).expect("berry foliage has a growth state");
+            foliage_entity.insert((
+                FoliageTilePos(global_tile_pos),
+                Sprite::from_image(berry_sprite(asset_server, growth.sprite_index(day))),
+                Anchor::BOTTOM_CENTER,
+                Transform::from_translation(center.extend(y_sort_z(center))),
+                YSortOffset(0.0),
+                Shadow(Vec2::new(0.0, 2.0)),
+            ));
+            if world.foliage_preview(global_tile_pos).is_none() {
+                foliage_entity.insert(Interactable { interaction_range: 1.5 });
+            }
+            return foliage_entity.id();
+        }
         FoliageType::Dandelion => {
             path = load_random_from_asset_dir("dandelion", "png")
                 .unwrap_or_else(|| "unknown_asset.png".into());
@@ -523,8 +675,8 @@ pub fn spawn_foliage(
             path = load_random_from_asset_dir("dense_grass", "png")
                 .unwrap_or_else(|| "unknown_asset.png".into());
             size = Vec2::new(18.0, 32.0);
-            sway_speed = 2.2;
-            sway_intensity = 0.08;
+            sway_speed = 2.4;
+            sway_intensity = 0.11;
             foliage_entity.insert((Shadow(Vec2::new(0., 5.)), YSortOffset(1.0)));
         }
         FoliageType::OakTree => {
@@ -759,13 +911,23 @@ mod terrain_tests {
             let mut app = App::new();
             app.add_systems(Update, y_sort_system);
             let entity = app.world_mut().spawn((YSort, Transform::default())).id();
-            if let Some(value) = offset { app.world_mut().entity_mut(entity).insert(YSortOffset(value)); }
+            if let Some(value) = offset {
+                app.world_mut()
+                    .entity_mut(entity)
+                    .insert(YSortOffset(value));
+            }
             for position in [Vec2::new(10.0, 20.0), Vec2::new(-500.0, 1200.0)] {
-                app.world_mut().get_mut::<Transform>(entity).unwrap().translation = position.extend(0.0);
+                app.world_mut()
+                    .get_mut::<Transform>(entity)
+                    .unwrap()
+                    .translation = position.extend(0.0);
                 app.update();
                 let transform = app.world().get::<Transform>(entity).unwrap();
                 let pivot = y_sort_pivot(transform.translation.xy(), offset.unwrap_or(0.0));
-                assert_eq!(pivot, Vec2::new(position.x, position.y + offset.unwrap_or(0.0)));
+                assert_eq!(
+                    pivot,
+                    Vec2::new(position.x, position.y + offset.unwrap_or(0.0))
+                );
                 let expected_z = -(pivot.y + pivot.x * Y_SORT_X_TIE_BREAKER) / 100.0;
                 assert!((transform.translation.z - expected_z).abs() < 0.0001);
             }
@@ -773,7 +935,7 @@ mod terrain_tests {
     }
 
     #[test]
-    fn flowing_water_is_enabled_only_for_water_and_keeps_its_seed() {
+    fn flowing_water_uses_the_looping_shader_settings_only_on_water() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Image>()
@@ -797,22 +959,84 @@ mod terrain_tests {
         let water = handles.water.0.clone();
         let settings = &materials.get(&water).unwrap().water;
         assert_eq!(settings.enabled, 1);
-        let seed = settings.seed;
+        assert!(settings.cycle_duration > 0.0);
+        assert!(settings.pixel_size > 0.0);
+        assert!(settings.detail_multiplier >= 1.0);
+        assert!(settings.shore_foam_width > 0.0);
+        assert!((0.0..=1.0).contains(&settings.shore_foam_strength));
+        assert!(settings.opacity > 0.0 && settings.opacity < 1.0);
+        let cycle_duration = settings.cycle_duration;
         let mut buffer =
             bevy::render::render_resource::encase::UniformBuffer::new(Vec::<u8>::new());
         buffer
             .write(settings)
             .expect("water settings must serialize for the GPU");
+        let bytes = buffer.into_inner();
+        assert_eq!(bytes.len(), 64, "must match the WGSL uniform layout");
         assert_eq!(
-            buffer.into_inner().len(),
-            64,
-            "must match the WGSL uniform layout"
+            f32::from_le_bytes(bytes[56..60].try_into().unwrap()),
+            settings.opacity,
+            "opacity must match its WGSL uniform offset"
         );
         app.update();
         let materials = app
             .world()
             .resource::<Assets<BasicTileMapOverlayMaterial>>();
-        assert_eq!(materials.get(&water).unwrap().water.seed, seed);
+        assert_eq!(
+            materials.get(&water).unwrap().water.cycle_duration,
+            cycle_duration
+        );
+    }
+
+    #[test]
+    fn chunk_requests_cover_zoomed_out_and_perspective_views() {
+        for mode in [TileRenderingMode::Standard, TileRenderingMode::Perspective] {
+            let mut app = App::new();
+            app.init_resource::<PhysicalWorld>()
+                .init_resource::<RenderWorld>()
+                .insert_resource(mode)
+                .add_message::<RenderChunkRequest>()
+                .add_systems(Update, render_nearby_chunks);
+            for coordinate in [
+                IVec2::new(6, 0),
+                IVec2::new(-6, -3),
+                IVec2::new(0, 10),
+                IVec2::splat(40),
+            ] {
+                app.world_mut()
+                    .resource_mut::<PhysicalWorld>()
+                    .insert_chunk(
+                        coordinate,
+                        Chunk {
+                            elevation: [[0; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                            tiles: [[TileType::Water; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                            foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                            biome: [[BiomeType::Ocean; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                        },
+                    );
+            }
+            let mut projection = OrthographicProjection::default_2d();
+            projection.area = Rect::new(-1024.0, -1024.0, 1024.0, 1024.0);
+            app.world_mut().spawn((
+                PlayerCamera { decay_rate: 3.5 },
+                Transform::default(),
+                Projection::Orthographic(projection),
+            ));
+            app.update();
+            let requested: std::collections::HashSet<_> = app
+                .world_mut()
+                .resource_mut::<Messages<RenderChunkRequest>>()
+                .drain()
+                .map(|request| request.0)
+                .collect();
+            assert!(requested.contains(&IVec2::new(6, 0)));
+            assert!(requested.contains(&IVec2::new(-6, -3)));
+            assert_eq!(
+                requested.contains(&IVec2::new(0, 10)),
+                mode == TileRenderingMode::Perspective
+            );
+            assert!(!requested.contains(&IVec2::splat(40)));
+        }
     }
 
     #[test]
@@ -846,24 +1070,15 @@ mod terrain_tests {
         assert_eq!(dry.water.enabled, 0);
     }
 
-    #[test]
-    fn stone_floor_covers_every_cell_and_layers_survive_tile_edits() {
-        let mut physical = PhysicalWorld::default();
-        physical.insert_chunk(
-            IVec2::ZERO,
-            Chunk {
-                elevation: [[-1.0; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
-                tiles: [[TileType::Water; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
-                foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
-                biome: [[BiomeType::Ocean; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
-            },
-        );
+    fn terrain_render_app(physical: PhysicalWorld) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Image>()
             .init_asset::<Mesh>()
             .init_asset::<GrassSwayMaterial>()
+            .init_asset::<BasicTileMapOverlayMaterial>()
             .insert_resource(physical)
+            .init_resource::<DayCycle>()
             .init_resource::<GlobalMaterials>()
             .init_resource::<TileRenderingMode>()
             .init_resource::<DirtyTiles>()
@@ -871,17 +1086,89 @@ mod terrain_tests {
             .init_resource::<FoliageAssets>()
             .add_message::<RenderChunkRequest>()
             .add_message::<DirtyTileUpdate>()
+            .add_message::<DirtyFoliageUpdate>()
             .add_systems(
                 Update,
                 (
                     render_chunk_requests,
                     tile_selection::dirty_tile_message_monitor,
+                    spawn_painted_water_tilemaps,
                     tile_selection::update_dual_grid_tiles,
+                    tile_selection::dirty_foliage_update,
                 )
                     .chain(),
             );
+        app
+    }
+
+    #[test]
+    fn berry_foliage_reloads_with_its_original_ripening_date() {
+        let position = IVec2::ONE;
+        let mut physical = PhysicalWorld::default();
+        physical.insert_chunk(
+            IVec2::ZERO,
+            Chunk {
+                elevation: [[1; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                tiles: [[TileType::Grass; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                biome: [[BiomeType::Plains; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+            },
+        );
+        let mut app = terrain_render_app(physical);
+        app.world_mut().write_message(RenderChunkRequest(IVec2::ZERO));
+        app.update();
+
+        let growth = crate::foliage::BerryGrowth::planted(position, 4);
+        app.world_mut().resource_mut::<PhysicalWorld>().set_berry_bush(position, growth);
+        app.world_mut().write_message(DirtyFoliageUpdate(position));
+        app.update();
+        let mut chunk = app.world_mut().resource_mut::<RenderWorld>().chunks.remove(&IVec2::ZERO).unwrap();
+        let bush = chunk.foliage[&position];
+        assert_eq!(app.world().get::<FoliageType>(bush), Some(&FoliageType::BerryBush));
+        assert!(app.world().get::<Interactable>(bush).is_some());
+        assert!(app.world().get::<crate::tile_entities::SimulationTileEntity>(bush).is_none());
+        chunk.despawn_all(&mut app.world_mut().commands());
+        app.world_mut().flush();
+        assert!(app.world().get_entity(bush).is_err());
+
+        app.world_mut().resource_mut::<DayCycle>().day = growth.ripe_on();
+        app.world_mut().write_message(RenderChunkRequest(IVec2::ZERO));
+        app.update();
+        let world = app.world();
+        let restored = world.resource::<RenderWorld>().chunks[&IVec2::ZERO].foliage[&position];
+        let restored_growth = world.resource::<PhysicalWorld>().berry_growth(position).unwrap();
+        assert_ne!(restored, bush);
+        assert_eq!(world.get::<FoliageType>(restored), Some(&FoliageType::BerryBush));
+        assert_eq!(restored_growth.ripe_on(), growth.ripe_on());
+        assert!(restored_growth.is_ripe(world.resource::<DayCycle>().day));
+    }
+
+    #[test]
+    fn stone_floor_covers_every_cell_and_layers_survive_tile_edits() {
+        let mut physical = PhysicalWorld::default();
+        physical.insert_chunk(
+            IVec2::ZERO,
+            Chunk {
+                elevation: [[-1; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                tiles: [[TileType::Water; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                biome: [[BiomeType::Ocean; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+            },
+        );
+        physical.insert_chunk(
+            IVec2::new(-1, 0),
+            Chunk {
+                elevation: [[-1; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                tiles: [[TileType::Water; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                biome: [[BiomeType::River; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+            },
+        );
+        let mut app = terrain_render_app(physical);
         app.world_mut()
             .write_message(RenderChunkRequest(IVec2::ZERO));
+        app.world_mut()
+            .write_message(RenderChunkRequest(IVec2::new(-1, 0)));
         app.update();
         let chunk = &app.world().resource::<RenderWorld>().chunks[&IVec2::ZERO];
         let floor = chunk.stone_floor_map;
@@ -911,15 +1198,79 @@ mod terrain_tests {
         }
         let water = chunk.water_map;
         let sand = chunk.sand_map;
+        let dirt = chunk.dirt_map;
         let stone = chunk.stone_map;
         let depth = |entity| app.world().get::<Transform>(entity).unwrap().translation.z;
         assert!(depth(floor) < depth(water));
         assert!(depth(water) < WATER_REFLECTION_Z);
-        assert!(WATER_REFLECTION_Z < depth(sand));
+        assert!(depth(floor) < depth(dirt));
+        assert!(depth(dirt) < depth(sand));
+        assert!(depth(sand) < depth(water));
+        assert!(WATER_REFLECTION_Z < depth(stone));
         assert!(depth(water) < depth(stone));
         let northern_corner =
             Vec2::splat(crate::world_generation::WORLD_SIZE_TILES as f32 / 2.0 * TILE_SIZE);
         assert!(depth(chunk.snow_map) < y_sort_z(northern_corner));
+        let river = &app.world().resource::<RenderWorld>().chunks[&IVec2::new(-1, 0)];
+        let river_dirt = river.dirt_map;
+        let river_sand = river.sand_map;
+        let river_water = river.water_map;
+        let cell = |app: &App, layer, position| {
+            let tile = app
+                .world()
+                .get::<TileStorage>(layer)
+                .unwrap()
+                .get(&position)
+                .unwrap();
+            (
+                app.world().get::<TileVisible>(tile).unwrap().0,
+                app.world().get::<TileTextureIndex>(tile).unwrap().0,
+            )
+        };
+        let full = (true, tile_selection::FULL_TILE_TEXTURE);
+        assert_eq!(
+            cell(&app, sand, TilePos::new(2, 2)),
+            full,
+            "ocean floor is sand"
+        );
+        assert!(!cell(&app, dirt, TilePos::new(2, 2)).0);
+        assert_eq!(
+            cell(&app, river_dirt, TilePos::new(2, 2)),
+            full,
+            "river floor is dirt"
+        );
+        assert!(!cell(&app, river_sand, TilePos::new(2, 2)).0);
+        // The last river column blends into ocean sand across chunk zero.
+        for layer in [river_dirt, river_sand] {
+            let edge = cell(&app, layer, TilePos::new(7, 2));
+            assert!(edge.0);
+            assert_ne!(edge, full);
+        }
+        for biome in [BiomeType::River, BiomeType::Ocean] {
+            for y in 2..=3 {
+                for x in 2..=3 {
+                    let tile = IVec2::new(x, y);
+                    app.world_mut()
+                        .resource_mut::<PhysicalWorld>()
+                        .set_biome(tile, biome);
+                    app.world_mut().write_message(DirtyTileUpdate(tile));
+                }
+            }
+            app.update();
+            let (bed, other) = if biome == BiomeType::River {
+                (dirt, sand)
+            } else {
+                (sand, dirt)
+            };
+            assert_eq!(cell(&app, bed, TilePos::new(2, 2)), full);
+            assert!(!cell(&app, other, TilePos::new(2, 2)).0);
+            assert_eq!(
+                app.world()
+                    .resource::<PhysicalWorld>()
+                    .get_tile(IVec2::new(2, 2)),
+                Some(TileType::Water)
+            );
+        }
         for tile in [
             TileType::Stone,
             TileType::Sand,
@@ -955,6 +1306,36 @@ mod terrain_tests {
                 }
             }
         }
+        let painted = IVec2::new(0, 2);
+        app.world_mut().resource_mut::<PhysicalWorld>().template_preview.insert(
+            painted,
+            crate::world_generation::templates::TemplateCell {
+                ground: Some(TileType::Stone),
+                water: true,
+                ..default()
+            },
+        );
+        app.world_mut().write_message(DirtyTileUpdate(painted));
+        app.update();
+        let chunks = &app.world().resource::<RenderWorld>().chunks;
+        let painted_water = chunks[&IVec2::ZERO].painted_water_map.unwrap();
+        let painted_river = chunks[&IVec2::NEG_X].painted_water_map.unwrap();
+        let cell_depth = |entity| app.world().get::<Transform>(entity).unwrap().translation.z;
+        assert!(cell_depth(stone) < cell_depth(painted_water));
+        assert!(cell_depth(painted_water) < y_sort_z(northern_corner));
+        assert_eq!(cell(&app, painted_water, TilePos::new(0, 2)), full);
+        assert_eq!(cell(&app, painted_river, TilePos::new(7, 2)), full);
+        assert!(!cell(&app, water, TilePos::new(0, 2)).0);
+        assert!(!cell(&app, river_water, TilePos::new(7, 2)).0);
+        assert!(cell(&app, stone, TilePos::new(0, 2)).0);
+        assert_eq!(cell(&app, water, TilePos::new(1, 2)), full);
+        app.world_mut().resource_mut::<PhysicalWorld>().template_preview.remove(&painted);
+        app.world_mut().write_message(DirtyTileUpdate(painted));
+        app.update();
+        assert!(!cell(&app, painted_water, TilePos::new(0, 2)).0);
+        assert_eq!(cell(&app, water, TilePos::new(0, 2)), full);
+        assert!(!cell(&app, stone, TilePos::new(0, 2)).0);
+
         // Despawning a streamed chunk also owns and removes its floor tiles.
         let mut chunk = app
             .world_mut()

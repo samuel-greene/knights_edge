@@ -12,6 +12,7 @@ pub struct PlayerController;
 
 pub fn accumulate_player_input(
     keyboard_input: Res<ButtonInput<KeyCode>>,
+    editor: Option<Res<crate::world_editor::WorldEditor>>,
     gamepads: Query<&Gamepad>,
     player: Single<
         (
@@ -26,6 +27,13 @@ pub fn accumulate_player_input(
 ) {
     let (mut input, mut velocity, movement_speed, mut is_sprinting, mut is_moving) =
         player.into_inner();
+    if editor.is_some_and(|editor| editor.captures_keyboard()) {
+        input.movement = Vec2::ZERO;
+        velocity.0 = Vec2::ZERO;
+        is_sprinting.0 = false;
+        is_moving.0 = false;
+        return;
+    }
     let mut speed = movement_speed.0 * 16.0;
 
     // Read Keyboard Input

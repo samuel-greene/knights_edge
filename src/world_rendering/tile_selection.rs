@@ -1,4 +1,5 @@
 use crate::graphics::sway::GrassSwayMaterial;
+use crate::daycycle::DayCycle;
 use crate::world_generation::*;
 use crate::world_rendering::systems::*;
 use crate::world_rendering::*;
@@ -31,6 +32,8 @@ const DUAL_GRID_LOOKUP: [u32; 16] = [
 /// The fully filled stone tile is used for the permanent floor, without masks.
 pub(super) const FULL_TILE_TEXTURE: u32 = DUAL_GRID_LOOKUP[15];
 
+pub(super) const DUAL_GRID_OFFSETS: [IVec2; 4] = [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE];
+
 pub fn update_dual_grid_tiles(
     physical_world: Res<PhysicalWorld>,
     render_world: Res<RenderWorld>,
@@ -46,7 +49,16 @@ pub fn update_dual_grid_tiles(
             return true; // <--- Return TRUE to keep it dirty
         };
 
-        let layer_configs = [
+        let corners = DUAL_GRID_OFFSETS.map(|offset| pos + offset);
+        let painted_water = corners
+            .iter()
+            .any(|&corner| physical_world.has_painted_water(corner));
+        if painted_water && render_data.painted_water_map.is_none() {
+            return true;
+        }
+        let ground = corners.map(|corner| physical_world.get_ground_tile(corner));
+        let water = corners.map(|corner| physical_world.get_tile(corner));
+        let layers = [
             (render_data.grass_map, TileType::Grass),
             (render_data.lush_grass_map, TileType::LushGrass),
             (render_data.tundra_grass_map, TileType::TundraGrass),
@@ -56,18 +68,24 @@ pub fn update_dual_grid_tiles(
             (render_data.dirt_map, TileType::Dirt),
             (render_data.stone_map, TileType::Stone),
             (render_data.snow_map, TileType::Snow),
-        ];
+        ]
+        .into_iter()
+        .chain(
+            render_data
+                .painted_water_map
+                .map(|map| (map, TileType::Water)),
+        );
 
         // 2. Are all the TileStorage components physically in the ECS yet?
         // (Commands take a frame to flush, so we must wait if they aren't)
-        for (layer_entity, _) in layer_configs.iter() {
-            if storage_query.get(*layer_entity).is_err() {
+        for (layer_entity, _) in layers.clone() {
+            if storage_query.get(layer_entity).is_err() {
                 return true; // <--- Return TRUE to keep it dirty
             }
         }
 
         // 3. We have everything we need, it is now safe to process the tiles!
-        for (layer_entity, layer_type) in layer_configs {
+        for (layer_entity, layer_type) in layers {
             let storage = storage_query.get(layer_entity).unwrap(); // Safe due to check above
 
             let local_pos = TilePos::new(
@@ -75,24 +93,27 @@ pub fn update_dual_grid_tiles(
                 pos.y.rem_euclid(CHUNK_SIZE as i32) as u32,
             );
 
-            let mask = [
-                (pos, 0b0001),
-                (pos + IVec2::new(1, 0), 0b0010),
-                (pos + IVec2::new(0, 1), 0b0100),
-                (pos + IVec2::new(1, 1), 0b1000),
-            ]
-            .iter()
-            .fold(0u32, |acc, (c_pos, bit)| {
-                if physical_world.get_tile(*c_pos) == Some(layer_type) {
-                    acc | bit
+            let samples = if layer_type == TileType::Water {
+                // Route the whole dual-grid tile to one depth, so a water edge
+                // shared by painted and natural tiles never blends twice.
+                if (layer_entity == render_data.water_map) == painted_water {
+                    [None; 4]
                 } else {
-                    acc
+                    water
                 }
-            });
+            } else {
+                ground
+            };
+            let mask = samples
+                .into_iter()
+                .enumerate()
+                .fold(0, |mask, (index, tile)| {
+                    mask | (usize::from(tile == Some(layer_type)) << index)
+                });
 
             if let Some(tile_entity) = storage.get(&local_pos) {
                 if let Ok((mut tex, mut visible)) = texture_query.get_mut(tile_entity) {
-                    tex.0 = DUAL_GRID_LOOKUP[mask as usize];
+                    tex.0 = DUAL_GRID_LOOKUP[mask];
                     // Empty layers need no geometry or transparent fragment work.
                     visible.0 = mask != 0;
                 }
@@ -125,57 +146,36 @@ pub fn dirty_foliage_update(
     mut messages_in: MessageReader<DirtyFoliageUpdate>,
     mut render_world: ResMut<RenderWorld>,
     physical_world: Res<PhysicalWorld>,
+    clock: Res<DayCycle>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut sway_materials: ResMut<Assets<GrassSwayMaterial>>,
-    mut foliage_cache: ResMut<FoliageAssets>, // <--- NEW: Inject the cache
+    mut foliage_cache: ResMut<FoliageAssets>,
 ) {
     for message in messages_in.read() {
         let global_tile_pos = message.0;
 
-        // Calculate which chunk this tile belongs to
-        let chunk_pos = global_tile_pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
-
-        let mut chunk = render_world.chunks.get_mut(&chunk_pos);
-        // first delete old entity from renderchunk
-        if chunk.is_none() {
-            warn!(
-                "Found a DirtyFoliageUpdate({:?}) sent to an unrendered chunk: {:?}",
-                global_tile_pos, chunk_pos
-            );
+        let chunk_size = IVec2::splat(CHUNK_SIZE as i32);
+        let chunk_pos = global_tile_pos.div_euclid(chunk_size);
+        let Some(chunk) = render_world.chunks.get_mut(&chunk_pos) else {
             continue;
-        }
+        };
 
-        let local_pos = IVec2::new(
-            global_tile_pos.x.rem_euclid(CHUNK_SIZE as i32),
-            global_tile_pos.y.rem_euclid(CHUNK_SIZE as i32),
-        );
-
-        let chunk_ref = chunk.as_mut().unwrap();
-        let old_foliage_entity = chunk_ref.foliage.remove(&local_pos);
-        if let Some(entity) = old_foliage_entity {
+        let local_pos = global_tile_pos.rem_euclid(chunk_size);
+        if let Some(entity) = chunk.foliage.remove(&local_pos) {
             commands.entity(entity).despawn();
         }
 
-        // then spawn new one and insert to the renderchunk hashmap
-        let foliage_type_opt = physical_world.get_foliage(global_tile_pos);
-        if foliage_type_opt.is_none() {
-            warn!("Updating a foliage entity but there should be no foliage in that position.");
-            continue;
-        }
-
-        let foliage_type = foliage_type_opt.unwrap();
-
-        // Pass meshes, sway_materials, and the cache to spawn_foliage
-        let new_foliage = spawn_foliage(
+        if let Some(prop) = spawn_tile_prop(
             &mut commands,
             &asset_server,
             &mut meshes,
             &mut sway_materials,
-            &mut foliage_cache, // <--- NEW: Pass it down
+            &mut foliage_cache,
+            &physical_world,
             global_tile_pos,
-            foliage_type,
-        );
-
-        chunk_ref.foliage.insert(local_pos, new_foliage);
+            clock.day,
+        ) {
+            chunk.foliage.insert(local_pos, prop);
+        }
     }
 }

@@ -6,6 +6,7 @@ pub mod fade_effect;
 pub mod animations;
 pub mod weather;
 pub mod particles;
+pub mod particle_effects;
 pub mod sway;
 pub mod minimap;
 pub mod reflection;
@@ -16,14 +17,15 @@ use crate::graphics::fade_effect::fade_sprites_near_player_system;
 use crate::graphics::sway::GrassSwayMaterial;
 use crate::graphics::weather::{RainMaterial, WeatherState, follow_player, setup_weather, update_weather_state, update_weather_time};
 use crate::graphics::particles::{ParticleEmission, animate_weather_particles, emit_ambient_particles, emit_rain_splashes};
-use crate::graphics::reflection::{WaterReflectionMaterial, update_player_water_reflection};
+use crate::graphics::reflection::WaterReflectionMaterial;
 
 pub struct GraphicsPlugin;
 
 impl Plugin for GraphicsPlugin {
     fn build(&self, app: &mut App) {
         app
-        .insert_resource(WeatherState::Raining)
+        .add_plugins(particle_effects::ParticleEffectsPlugin)
+        .insert_resource(WeatherState::Clear)
         .init_resource::<ParticleEmission>()
         .add_plugins(Material2dPlugin::<RainMaterial>::default())
         .add_plugins(Material2dPlugin::<GrassSwayMaterial>::default())
@@ -40,7 +42,6 @@ impl Plugin for GraphicsPlugin {
             emit_ambient_particles,
             emit_rain_splashes,
             animate_weather_particles,
-            update_player_water_reflection,
         ))
         .add_systems(Update, (
             tree_shake::shake_trees_on_sword_hit,

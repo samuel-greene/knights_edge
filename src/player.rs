@@ -1,5 +1,5 @@
-use bevy::{audio, prelude::*, sprite::Anchor};
-use bevy_spritesheet_animation::prelude::*;
+use bevy::{audio, prelude::*, transform::TransformSystems};
+use bevy_spritesheet_animation::{plugin::AnimationSystemSet, prelude::*};
 
 pub mod player_camera;
 pub mod player_ui;
@@ -8,8 +8,24 @@ pub mod player_movement_physics;
 use player_camera::*;
 
 use crate::{
-    graphics::{animations::{AnimationState, DirectionalAnimationSet, FacingDirection}, fade_effect::Sight, reflection::{PlayerWaterReflections, create_reflection_quad}, shadow::Shadow}, inventory::Inventory, physics, world_control::{TILE_SIZE, TileType, world_to_int_tile}, world_generation::PhysicalWorld, world_rendering::{YSort, YSortOffset}
+    graphics::{
+        animations::{AnimationState, DirectionalAnimationSet, FacingDirection},
+        fade_effect::Sight,
+        reflection::{PlayerWaterReflections, create_reflection_quad, update_player_water_reflection},
+        shadow::Shadow,
+    },
+    inventory::Inventory,
+    physics,
+    world_control::{TILE_SIZE, TileType, world_to_int_tile},
+    world_generation::{PhysicalWorld, world_is_ready},
+    world_rendering::{YSort, YSortOffset, water_surface_z_at},
 };
+
+const PLAYER_SPRITE_SIZE: Vec2 = Vec2::new(TILE_SIZE, TILE_SIZE * 2.0);
+const PLAYER_SPRITE_CENTER_Y: f32 = PLAYER_SPRITE_SIZE.y * 0.4;
+const WADING_OFFSET: f32 = 4.0;
+const WADING_EXPOSED_FRACTION: f32 = 3.0 / 4.0;
+const WADING_TRANSITION_DISTANCE: f32 = TILE_SIZE * 0.5;
 
 pub struct PlayerPlugin;
 
@@ -40,16 +56,29 @@ impl Plugin for PlayerPlugin {
                 )
             )
             .add_systems(PreUpdate,
-                player_ui::handle_item_dial_input.after(bevy::input::InputSystems),
+                player_ui::handle_item_dial_input
+                    .after(bevy::input::InputSystems)
+                    .run_if(crate::world_editor::gameplay_actions_enabled),
             )
             .add_systems(Update, (
                 player_camera::update_camera,
+                player_camera::zoom_camera.run_if(crate::world_editor::gameplay_keyboard_available),
                 update_running_sounds,
-                update_player_tile_position,
-                update_player_standing_on,
-                water_effects,
+                sync_player_dust_motion,
                 player_ui::update_player_health_bar,
             ))
+            .add_systems(
+                PostUpdate,
+                (
+                    update_player_terrain,
+                    update_player_water_sprite,
+                    update_player_water_reflection,
+                )
+                    .chain()
+                    .run_if(world_is_ready)
+                    .after(AnimationSystemSet)
+                    .before(TransformSystems::Propagate),
+            )
             .add_systems(PostUpdate,
                 player_ui::update_held_item_ui
                     .after(bevy::camera::CameraUpdateSystems)
@@ -61,6 +90,12 @@ impl Plugin for PlayerPlugin {
 // Components
 #[derive(Component)]
 pub struct Player;
+
+#[derive(Component)]
+pub(crate) struct PlayerVisuals {
+    pub sprite: Entity,
+    submerged: Entity,
+}
 
 #[derive(Component)]
 pub struct PlayerSpeed(pub f32);
@@ -147,7 +182,8 @@ pub fn spawn_player(
 
     let mut sprite = spritesheet.with_size_hint(128, 288).sprite(&mut atlas_layouts);
     // Render the 16×32 frame at the world tile pixel scale.
-    sprite.custom_size = Some(Vec2::new(TILE_SIZE, 2. * TILE_SIZE));
+    sprite.custom_size = Some(PLAYER_SPRITE_SIZE);
+    let submerged_sprite = sprite.clone();
 
     // Create an entity dedicated to playing our background sounds
     commands.spawn((
@@ -168,13 +204,10 @@ pub fn spawn_player(
         PlaybackSettings::LOOP.with_volume(audio::Volume::Linear(1.0)),
 
         SpatialListener::new(0.5),
-        sprite,
-
-        SpritesheetAnimation::new(idle_down), // Default starting animation
         YSort,
         YSortOffset(-0.5),
-        Anchor(Vec2 { x: 0.0, y: -0.40 }),
         Transform::from_xyz(0.0, 0.0, 5.0),
+        Visibility::default(),
         
         physics::PhysicsObject,
         player_movement_physics::PlayerController,
@@ -184,9 +217,10 @@ pub fn spawn_player(
     ));
 
     e.insert((
+        crate::graphics::particle_effects::MovementDustEmitter::default(),
         FacingDirection::South,
         Shadow(Vec2::new(-0.5, 4.2)),
-        StandingOn(TileType::Water),
+        StandingOn(TileType::Grass),
         TilePosition(ivec2(0, 0)),
         PlayerSpeed(6.0),
         IsSprinting(false),
@@ -198,16 +232,27 @@ pub fn spawn_player(
         // Equipment::default()
     ));
 
-    // The player is reflected only while standing in water. Its material gets the
-    // current atlas cell every frame, so walking animations stay in sync.
     let player_entity = e.id();
     drop(e);
-    commands.entity(player_entity).insert(PlayerWaterReflections {
-        // Water pieces are scaled unit quads, avoiding a new mesh every frame.
-        mesh: meshes.add(create_reflection_quad(Vec2::ONE)),
-        tiles: Vec::new(),
-        entities: Vec::new(),
-    });
+    let sprite = commands
+        .spawn((
+            sprite,
+            SpritesheetAnimation::new(idle_down),
+            Transform::from_xyz(0.0, PLAYER_SPRITE_CENTER_Y, 0.0),
+            ChildOf(player_entity),
+        ))
+        .id();
+    let submerged = commands
+        .spawn((submerged_sprite, Visibility::Hidden, ChildOf(player_entity)))
+        .id();
+    commands.entity(player_entity).insert((
+        PlayerVisuals { sprite, submerged },
+        PlayerWaterReflections {
+            mesh: meshes.add(create_reflection_quad(Vec2::ONE)),
+            tiles: Vec::new(),
+            entities: Vec::new(),
+        },
+    ));
 
     spawn_player_camera(commands);
 }
@@ -227,29 +272,21 @@ pub struct StandingOn(pub TileType);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TilePosition(pub IVec2);
 
-fn update_player_standing_on(
-    player_query: Query<(&TilePosition, &mut StandingOn), With<Player>>,
+fn update_player_terrain(
+    mut players: Query<
+        (&Transform, &mut TilePosition, &mut StandingOn, &mut PlayerSpeed),
+        With<Player>,
+    >,
     physical_world: Res<PhysicalWorld>,
 ) {
-    for (tile_pos, mut current_tile) in player_query {
-        let actual_kind = physical_world.get_tile(tile_pos.0);
-
-        if actual_kind.is_some() {
-            if current_tile.0 != actual_kind.unwrap() {
-                current_tile.0 = actual_kind.unwrap();
-            }
-        }
-    }
-}
-
-fn update_player_tile_position(
-    player_query: Query<(&Transform, &mut TilePosition), With<Player>>,
-) {
-    for (transform, mut current_tile) in player_query {
-        let tile_pos = world_to_int_tile(transform.translation.xy());
-        
-        if current_tile.0 != tile_pos {
-            current_tile.0 = tile_pos;
+    for (transform, mut tile, mut standing_on, mut speed) in &mut players {
+        let position = world_to_int_tile(transform.translation.xy());
+        let surface = physical_world.get_tile(position).unwrap_or(TileType::Grass);
+        tile.set_if_neq(TilePosition(position));
+        standing_on.set_if_neq(StandingOn(surface));
+        let movement_speed = if surface == TileType::Water { 2.0 } else { 4.0 };
+        if speed.0 != movement_speed {
+            speed.0 = movement_speed;
         }
     }
 }
@@ -262,14 +299,256 @@ pub struct IsSprinting(pub bool);
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct IsMoving(pub bool);
 
-fn water_effects(
-    player_query: Query<(&mut PlayerSpeed, &StandingOn), With<Player>>
+pub(crate) fn sync_player_dust_motion(
+    mut players: Query<(&IsMoving, &IsSprinting, &crate::physics::Velocity, &mut crate::graphics::particle_effects::MovementDustMotion), With<Player>>,
 ) {
-    for (mut speed, standing_on) in player_query {
-        if standing_on.0 == TileType::Water {
-            speed.0 = 2.0;
-        } else {
-            speed.0 = 4.0;
+    for (moving, sprinting, velocity, mut dust) in &mut players {
+        dust.velocity = if moving.0 { velocity.0 } else { Vec2::ZERO };
+        dust.running = sprinting.0;
+    }
+}
+
+fn wading_progress(world: &PhysicalWorld, tile: IVec2, position: Vec2) -> f32 {
+    let mut distance = WADING_TRANSITION_DISTANCE;
+    for y in -1..=1 {
+        for x in -1..=1 {
+            let neighbor = tile + IVec2::new(x, y);
+            if world.get_tile(neighbor) == Some(TileType::Water) {
+                continue;
+            }
+            let min = neighbor.as_vec2() * TILE_SIZE;
+            let nearest = position.clamp(min, min + Vec2::splat(TILE_SIZE));
+            distance = distance.min(position.distance(nearest));
         }
+    }
+    distance / WADING_TRANSITION_DISTANCE
+}
+
+fn update_player_water_sprite(
+    players: Query<(&PlayerVisuals, &Transform, &TilePosition, &StandingOn), With<Player>>,
+    mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility), Without<Player>>,
+    atlas_layouts: Res<Assets<TextureAtlasLayout>>,
+    physical_world: Res<PhysicalWorld>,
+) {
+    for (visuals, player, tile, standing_on) in &players {
+        let Ok([upper, lower]) = sprites.get_many_mut([visuals.sprite, visuals.submerged]) else {
+            continue;
+        };
+        let (mut upper, mut upper_transform, _) = upper;
+        let (mut lower, mut lower_transform, mut lower_visibility) = lower;
+
+        let frame = upper
+            .texture_atlas
+            .as_ref()
+            .and_then(|atlas| atlas.texture_rect(&atlas_layouts));
+        let immersion = if standing_on.0 == TileType::Water {
+            wading_progress(&physical_world, tile.0, player.translation.xy())
+        } else {
+            0.0
+        };
+        let Some(frame) = frame.filter(|_| immersion > 0.0) else {
+            if upper.rect.is_some() {
+                upper.rect = None;
+                upper.custom_size = Some(PLAYER_SPRITE_SIZE);
+            }
+            upper_transform.set_if_neq(Transform::from_xyz(0.0, PLAYER_SPRITE_CENTER_Y, 0.0));
+            lower_visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+
+        // Sprite rectangles are relative to the atlas cell, so both crops advance
+        // with the animation. Their centered quads meet at the same world-space line.
+        let frame_size = frame.size().as_vec2();
+        let exposed_fraction = 1.0 - immersion * (1.0 - WADING_EXPOSED_FRACTION);
+        let exposed_pixels = frame_size.y * exposed_fraction;
+        let source_split = if upper.flip_y {
+            frame_size.y - exposed_pixels
+        } else {
+            exposed_pixels
+        };
+        let upper_height = PLAYER_SPRITE_SIZE.y * (exposed_pixels / frame_size.y);
+        let lower_height = PLAYER_SPRITE_SIZE.y - upper_height;
+        let top = Rect::new(0.0, 0.0, frame_size.x, source_split);
+        let bottom = Rect::new(0.0, source_split, frame_size.x, frame_size.y);
+        let (upper_rect, lower_rect) = if upper.flip_y {
+            (bottom, top)
+        } else {
+            (top, bottom)
+        };
+        if upper.rect != Some(upper_rect) {
+            upper.rect = Some(upper_rect);
+            upper.custom_size = Some(Vec2::new(PLAYER_SPRITE_SIZE.x, upper_height));
+        }
+        if upper.is_changed() || lower.rect != Some(lower_rect) {
+            lower.clone_from(&upper);
+            lower.rect = Some(lower_rect);
+            lower.custom_size = Some(Vec2::new(PLAYER_SPRITE_SIZE.x, lower_height));
+        }
+
+        let waterline = PLAYER_SPRITE_CENTER_Y - WADING_OFFSET * immersion
+            + PLAYER_SPRITE_SIZE.y * 0.5 - upper_height;
+        upper_transform.set_if_neq(Transform::from_xyz(0.0, waterline + upper_height * 0.5, 0.0));
+        // The parent is Y-sorted. Convert the target world depth to a child offset.
+        let submerged_depth =
+            water_surface_z_at(&physical_world, tile.0) - 0.25 - player.translation.z;
+        lower_transform.set_if_neq(Transform::from_xyz(
+            0.0,
+            waterline - lower_height * 0.5,
+            submerged_depth,
+        ));
+        lower_visibility.set_if_neq(Visibility::Inherited);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world_generation::{BiomeType, CHUNK_SIZE_USIZE, Chunk, templates::TemplateCell};
+    use bevy::transform::TransformPlugin;
+
+    #[test]
+    fn wading_crops_the_current_animation_frame_at_the_water_depth() {
+        let mut app = App::new();
+        app.add_plugins(TransformPlugin)
+            .init_resource::<PhysicalWorld>()
+            .init_resource::<Assets<TextureAtlasLayout>>()
+            .add_systems(
+                PostUpdate,
+                (update_player_terrain, update_player_water_sprite)
+                    .chain()
+                    .before(TransformSystems::Propagate),
+            );
+        app.world_mut()
+            .resource_mut::<PhysicalWorld>()
+            .insert_chunk(
+                IVec2::ZERO,
+                Chunk {
+                    elevation: [[0; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                    tiles: [[TileType::Grass; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                    foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                    biome: [[BiomeType::Plains; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                },
+            );
+        let root_transform = Transform::from_xyz(8.0, 8.0, 15.0);
+        let player = app
+            .world_mut()
+            .spawn((
+                Player,
+                root_transform,
+                TilePosition(IVec2::ONE),
+                StandingOn(TileType::Grass),
+                PlayerSpeed(4.0),
+                Visibility::Inherited,
+            ))
+            .id();
+        let layout = app
+            .world_mut()
+            .resource_mut::<Assets<TextureAtlasLayout>>()
+            .add(TextureAtlasLayout::from_grid(
+                UVec2::new(16, 24),
+                2,
+                1,
+                None,
+                None,
+            ));
+        let sprite = Sprite {
+            texture_atlas: Some(TextureAtlas { layout, index: 0 }),
+            custom_size: Some(PLAYER_SPRITE_SIZE),
+            ..default()
+        };
+        let upper = app
+            .world_mut()
+            .spawn((sprite.clone(), ChildOf(player)))
+            .id();
+        let lower = app
+            .world_mut()
+            .spawn((sprite, Visibility::Hidden, ChildOf(player)))
+            .id();
+        app.world_mut().entity_mut(player).insert(PlayerVisuals {
+            sprite: upper,
+            submerged: lower,
+        });
+        app.update();
+        assert_eq!(app.world().get::<Sprite>(upper).unwrap().rect, None);
+        assert_eq!(
+            app.world().get::<Visibility>(lower),
+            Some(&Visibility::Hidden)
+        );
+
+        app.world_mut()
+            .resource_mut::<PhysicalWorld>()
+            .set_tile(IVec2::ZERO, TileType::Water);
+        app.update();
+        let world = app.world();
+        let top = world.get::<Sprite>(upper).unwrap();
+        let bottom = world.get::<Sprite>(lower).unwrap();
+        let split = 24.0 * WADING_EXPOSED_FRACTION;
+        assert_eq!(top.rect, Some(Rect::new(0.0, 0.0, 16.0, split)));
+        assert_eq!(bottom.rect, Some(Rect::new(0.0, split, 16.0, 24.0)));
+        let upper_translation = world.get::<GlobalTransform>(upper).unwrap().translation();
+        let lower_translation = world.get::<GlobalTransform>(lower).unwrap().translation();
+        let waterline = root_transform.translation.y + PLAYER_SPRITE_CENTER_Y - WADING_OFFSET
+            + PLAYER_SPRITE_SIZE.y * (0.5 - WADING_EXPOSED_FRACTION);
+        assert!((upper_translation.y - top.custom_size.unwrap().y * 0.5 - waterline).abs() < 0.001);
+        assert!(
+            (lower_translation.y + bottom.custom_size.unwrap().y * 0.5 - waterline).abs() < 0.001
+        );
+        assert_eq!(upper_translation.z, root_transform.translation.z);
+        let natural_depth = water_surface_z_at(world.resource::<PhysicalWorld>(), IVec2::ZERO);
+        assert_eq!(lower_translation.z, natural_depth - 0.25);
+        assert_eq!(world.get::<Visibility>(lower), Some(&Visibility::Inherited));
+        assert_eq!(world.get::<PlayerSpeed>(player).unwrap().0, 2.0);
+
+        app.world_mut()
+            .get_mut::<Sprite>(upper)
+            .unwrap()
+            .texture_atlas
+            .as_mut()
+            .unwrap()
+            .index = 1;
+        {
+            let mut terrain = app.world_mut().resource_mut::<PhysicalWorld>();
+            terrain.set_tile(IVec2::ZERO, TileType::Grass);
+            terrain.template_preview.insert(
+                IVec2::ZERO,
+                TemplateCell {
+                    water: true,
+                    ..default()
+                },
+            );
+        }
+        app.update();
+        let world = app.world();
+        let painted_depth = water_surface_z_at(world.resource::<PhysicalWorld>(), IVec2::ZERO);
+        assert!(painted_depth > natural_depth);
+        assert_eq!(
+            world.get::<GlobalTransform>(lower).unwrap().translation().z,
+            painted_depth - 0.25
+        );
+        assert_eq!(
+            world
+                .get::<Sprite>(lower)
+                .unwrap()
+                .texture_atlas
+                .as_ref()
+                .unwrap()
+                .index,
+            1
+        );
+
+        app.world_mut()
+            .resource_mut::<PhysicalWorld>()
+            .template_preview
+            .clear();
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Transform>(player), Some(&root_transform));
+        assert_eq!(world.get::<Sprite>(upper).unwrap().rect, None);
+        assert_eq!(
+            world.get::<Sprite>(upper).unwrap().custom_size,
+            Some(PLAYER_SPRITE_SIZE)
+        );
+        assert_eq!(world.get::<Visibility>(lower), Some(&Visibility::Hidden));
+        assert_eq!(world.get::<PlayerSpeed>(player).unwrap().0, 4.0);
     }
 }

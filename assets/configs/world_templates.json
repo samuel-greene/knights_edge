@@ -1,0 +1,1594 @@
+[
+  {
+    "name": "Pond_1",
+    "biome": "Forest",
+    "chance_percent": 41,
+    "tiles": [
+      {
+        "offset": [
+          -3,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          -2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          -3,
+          -1
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          -3,
+          0
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "PinkFlower"
+        }
+      },
+      {
+        "offset": [
+          -3,
+          1
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          -3,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          -2
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "PinkFlower"
+        }
+      },
+      {
+        "offset": [
+          -2,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -2,
+          0
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "OakTree"
+        }
+      },
+      {
+        "offset": [
+          -2,
+          2
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -1,
+          -3
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -1,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -1,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -1,
+          1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "Dandelion"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          2
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          0,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          0,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          2
+        ],
+        "ground": "Grass",
+        "prop": "Clear"
+      },
+      {
+        "offset": [
+          0,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          1,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          1,
+          -2
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          1,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "PinkFlower"
+        }
+      },
+      {
+        "offset": [
+          1,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          2,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "SmallFlowers"
+        }
+      },
+      {
+        "offset": [
+          2,
+          -2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "BirchTree"
+        }
+      },
+      {
+        "offset": [
+          2,
+          -1
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          2,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          2,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          3,
+          -2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          -1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          0
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      }
+    ]
+  },
+  {
+    "name": "Pond_2",
+    "biome": "Forest",
+    "chance_percent": 35,
+    "tiles": [
+      {
+        "offset": [
+          -3,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          -4
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "BirchTree"
+        }
+      },
+      {
+        "offset": [
+          -3,
+          -2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          -1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          0
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          -3,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -3,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          -4
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "PinkFlower"
+        }
+      },
+      {
+        "offset": [
+          -2,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          -2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -2,
+          -1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "Dandelion"
+        }
+      },
+      {
+        "offset": [
+          -2,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -2,
+          1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          -2,
+          2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          -2,
+          3
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "OakTree"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          -1,
+          -4
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          -2
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -1,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -1,
+          1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          -1,
+          2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          -1,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          0,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          0,
+          -4
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          0,
+          -3
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          0,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          0,
+          2
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          0,
+          3
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "PinkFlower"
+        }
+      },
+      {
+        "offset": [
+          1,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          1,
+          -4
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          1,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          1,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          2,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "BirchTree"
+        }
+      },
+      {
+        "offset": [
+          2,
+          -4
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          2,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          2,
+          3
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          -5
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          -4
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          3,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          3,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          3,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          3,
+          0
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          3,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          2
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          3,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          4,
+          -6
+        ],
+        "ground": null,
+        "prop": "Clear"
+      },
+      {
+        "offset": [
+          4,
+          -5
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "Stone"
+        }
+      },
+      {
+        "offset": [
+          4,
+          -4
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          4,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          4,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          4,
+          -1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          4,
+          0
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "Dandelion"
+        }
+      },
+      {
+        "offset": [
+          4,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          4,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          4,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          5,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "Dandelion"
+        }
+      },
+      {
+        "offset": [
+          5,
+          -4
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          5,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          5,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          5,
+          -1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          5,
+          0
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "OakTree"
+        }
+      },
+      {
+        "offset": [
+          5,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          5,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          5,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          6,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          6,
+          -4
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          6,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          6,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          6,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          6,
+          0
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          6,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          6,
+          2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "PinkFlower"
+        }
+      },
+      {
+        "offset": [
+          6,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          7,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          7,
+          -4
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          7,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          7,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          7,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          7,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          7,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          7,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          7,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          8,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          8,
+          -4
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          8,
+          -3
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          8,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          8,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          8,
+          0
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          8,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          8,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          8,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          9,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          9,
+          -4
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          9,
+          -3
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          9,
+          -2
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          9,
+          -1
+        ],
+        "ground": "Dirt",
+        "prop": null,
+        "water": true
+      },
+      {
+        "offset": [
+          9,
+          0
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          9,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          9,
+          2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "BirchTree"
+        }
+      },
+      {
+        "offset": [
+          9,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          10,
+          -5
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "PinkFlower"
+        }
+      },
+      {
+        "offset": [
+          10,
+          -4
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          10,
+          -3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          10,
+          -2
+        ],
+        "ground": "Grass",
+        "prop": {
+          "Foliage": "TallGrass"
+        }
+      },
+      {
+        "offset": [
+          10,
+          -1
+        ],
+        "ground": "LushGrass",
+        "prop": {
+          "Foliage": "DenseGrass"
+        }
+      },
+      {
+        "offset": [
+          10,
+          0
+        ],
+        "ground": "LushGrass",
+        "prop": null
+      },
+      {
+        "offset": [
+          10,
+          1
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          10,
+          2
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          10,
+          3
+        ],
+        "ground": "Grass",
+        "prop": null
+      },
+      {
+        "offset": [
+          11,
+          -2
+        ],
+        "ground": null,
+        "prop": "Clear"
+      }
+    ]
+  }
+]
