@@ -6,8 +6,9 @@ use super::{INITIAL_VELOCITY_PROPERTY, MAX_ACTIVE_BURSTS, ParticleBurst, SpawnPa
 use crate::{
     noise::white_noise_2d,
     player::player_camera::PlayerCamera,
+    sound::{LoopingSound, SoundAssets, SoundLocation},
     world_control::world_to_int_tile,
-    world_generation::{CHUNK_SIZE, PhysicalWorld, WORLD_SIZE_TILES},
+    world_generation::{CHUNK_SIZE, PhysicalWorld, TileType, WORLD_SIZE_TILES},
     world_rendering::{TILE_SIZE, TileRenderingMode, systems::y_sort_z},
 };
 
@@ -95,12 +96,18 @@ struct VaporPoint {
     velocity: Vec2,
 }
 
+#[derive(Default)]
+struct WaterSources {
+    vapor: Vec<VaporPoint>,
+    audio: Vec<Vec2>,
+}
+
 #[derive(Resource, Default)]
 pub(super) struct WaterVaporEmitter {
     cooldown: f32,
     bounds: Option<(IVec2, IVec2)>,
     revision: u64,
-    points: Vec<VaporPoint>,
+    sources: WaterSources,
     cursor: usize,
 }
 
@@ -130,26 +137,31 @@ fn visible_bounds(
     ))
 }
 
-fn vapor_points(world: &PhysicalWorld, min: IVec2, max: IVec2) -> Vec<VaporPoint> {
-    let mut candidates = Vec::new();
+fn water_sources(world: &PhysicalWorld, min: IVec2, max: IVec2) -> WaterSources {
+    let mut sources = WaterSources::default();
     for y in min.y..=max.y {
         for x in min.x..=max.x {
             let tile = IVec2::new(x, y);
             // Coordinate noise keeps roughly 1/20 of water tiles selected,
             // independent of the camera, frame rate, and current speed.
-            if white_noise_2d(x, y) >= 1.0 / WATER_TILES_PER_SOURCE {
+            if white_noise_2d(x, y) >= 1.0 / WATER_TILES_PER_SOURCE
+                || world.get_tile(tile) != Some(TileType::Water)
+            {
                 continue;
             }
-            let Some(flow) = world.get_water_flow(tile) else {
-                continue;
-            };
-            candidates.push(VaporPoint {
-                position: (tile.as_vec2() + Vec2::splat(0.5)) * TILE_SIZE,
-                velocity: (flow[0][0] + flow[0][1] + flow[1][0] + flow[1][1]) * 0.25,
-            });
+            let position = (tile.as_vec2() + Vec2::splat(0.5)) * TILE_SIZE;
+            sources.audio.push(position);
+            if world.has_routed_water_flow(tile)
+                && let Some(flow) = world.get_water_flow(tile)
+            {
+                let velocity = (flow[0][0] + flow[0][1] + flow[1][0] + flow[1][1]) * 0.25;
+                if velocity.length_squared() > 0.0001 {
+                    sources.vapor.push(VaporPoint { position, velocity });
+                }
+            }
         }
     }
-    candidates
+    sources
 }
 
 pub(super) fn emit_water_vapor(
@@ -173,15 +185,15 @@ pub(super) fn emit_water_vapor(
         .and_then(|(transform, projection)| visible_bounds(transform, projection, *mode));
     let Some((min, max)) = bounds else {
         emitter.bounds = None;
-        emitter.points.clear();
+        emitter.sources = WaterSources::default();
         return;
     };
     if emitter.bounds != bounds || emitter.revision != world.water_flow_revision() {
-        emitter.points = vapor_points(&world, min, max);
+        emitter.sources = water_sources(&world, min, max);
         emitter.bounds = bounds;
         emitter.revision = world.water_flow_revision();
     }
-    let count = emitter.points.len();
+    let count = emitter.sources.vapor.len();
     // Leave room for the movement-dust request queued earlier in this chain.
     // Only advance past sites whose requests fit into the shared burst pool.
     let available = MAX_ACTIVE_BURSTS
@@ -189,10 +201,10 @@ pub(super) fn emit_water_vapor(
         .saturating_sub(1);
     let scale = Vec2::new(1.0, mode.vertical_scale());
     for _ in 0..count.min(BURSTS_PER_INTERVAL).min(available) {
-        let point = emitter.points[emitter.cursor % count];
+        let point = emitter.sources.vapor[emitter.cursor % count];
         emitter.cursor = emitter.cursor.wrapping_add(1);
         let jitter =
-            Vec2::new(rand::random::<f32>() - 0.5, rand::random::<f32>() - 0.5) * TILE_SIZE;
+            Vec2::new(rand::random::<f32>() - 0.5, rand::random::<f32>() - 0.5) * (TILE_SIZE - 4.0);
         let position = (point.position + jitter) * scale;
         requests.write(
             SpawnParticles::water_vapor(position)
@@ -221,21 +233,23 @@ pub(super) fn sync_creek_audio(
     mut sources: Query<(
         Entity,
         &CreekSource,
+        &mut LoopingSound,
         Option<&mut AudioSink>,
         &mut PlaybackSettings,
     )>,
     asset_server: Res<AssetServer>,
-    mut sound: Local<Option<Handle<AudioSource>>>,
+    mut sounds: ResMut<SoundAssets>,
 ) {
     let listener = listener.single().ok().map(|t| t.translation.xy());
     let scale = Vec2::new(1.0, mode.vertical_scale());
     let active: Vec<_> = emitter
-        .points
+        .sources
+        .audio
         .iter()
-        .filter_map(|point| {
-            let distance = ((point.position * scale - listener?) / scale).length();
+        .filter_map(|&position| {
+            let distance = ((position * scale - listener?) / scale).length();
             let gain = creek_gain(distance);
-            (gain > 0.0).then_some((point.position, gain))
+            (gain > 0.0).then_some((position, gain))
         })
         .collect();
     // Independent noise sources add in power; normalize dense river sections.
@@ -246,12 +260,15 @@ pub(super) fn sync_creek_audio(
         .sqrt()
         .max(1.0);
     let mut existing = Vec::new();
-    for (entity, source, sink, mut settings) in &mut sources {
+    for (entity, source, mut label, sink, mut settings) in &mut sources {
         let Some((_, gain)) = active.iter().find(|(position, _)| *position == source.0) else {
             commands.entity(entity).despawn();
             continue;
         };
         existing.push(source.0);
+        if mode.is_changed() {
+            label.location = SoundLocation::World(source.0 * scale);
+        }
         let volume = bevy::audio::Volume::Linear(CREEK_VOLUME * gain / normalization);
         settings.volume = volume;
         if let Some(mut sink) = sink {
@@ -262,15 +279,21 @@ pub(super) fn sync_creek_audio(
         if existing.contains(&position) {
             continue;
         }
-        let sound = sound.get_or_insert_with(|| asset_server.load("sounds/creek_noise.wav"));
-        commands.spawn((
+        let name = "creek_noise";
+        let mut source = commands.spawn((
             Name::new("Water emitter creek sound"),
             CreekSource(position),
-            AudioPlayer::new(sound.clone()),
+            LoopingSound {
+                name,
+                location: SoundLocation::World(position * scale),
+            },
             PlaybackSettings::LOOP.with_volume(bevy::audio::Volume::Linear(
                 CREEK_VOLUME * gain / normalization,
             )),
         ));
+        if let Some(sound) = sounds.load(&asset_server, name) {
+            source.insert(AudioPlayer::new(sound));
+        }
     }
 }
 
@@ -298,11 +321,21 @@ mod tests {
         world
     }
 
+    fn river_world() -> PhysicalWorld {
+        let mut world = water_world();
+        for y in -16..16 {
+            for x in -8..8 {
+                world.seed_river_flow(IVec2::new(x, y), Vec2::Y);
+            }
+        }
+        world
+    }
+
     fn emitter_app(mode: TileRenderingMode) -> App {
         let mut app = App::new();
         app.init_resource::<Time>()
             .init_resource::<WaterVaporEmitter>()
-            .insert_resource(water_world())
+            .insert_resource(river_world())
             .insert_resource(mode)
             .add_message::<SpawnParticles>()
             .add_systems(Update, emit_water_vapor);
@@ -349,17 +382,32 @@ mod tests {
     }
 
     #[test]
-    fn sparse_water_sources_stay_selected_across_views_without_fast_flow_or_banks() {
-        let mut world = water_world();
-        let wide = vapor_points(&world, IVec2::splat(-16), IVec2::splat(15));
-        let fraction = wide.len() as f32 / 1024.0;
-        assert!(
-            (0.03..0.07).contains(&fraction),
-            "roughly 5% selected, got {fraction}"
+    fn bubbles_only_sample_routed_currents_and_sources_stay_stable_across_views() {
+        let still = water_sources(&water_world(), IVec2::splat(-16), IVec2::splat(15));
+        assert!(still.vapor.is_empty());
+        let mut world = river_world();
+        let wide = water_sources(&world, IVec2::splat(-16), IVec2::splat(15));
+        assert_eq!(wide.audio, still.audio);
+        assert!(wide.vapor.iter().all(|point| {
+            world.has_routed_water_flow(world_to_int_tile(point.position))
+                && point.velocity.length_squared() > 0.0001
+        }));
+        let routed_audio_sites: Vec<_> = still
+            .audio
+            .into_iter()
+            .filter(|&position| (-8..8).contains(&world_to_int_tile(position).x))
+            .collect();
+        assert_eq!(
+            wide.vapor
+                .iter()
+                .map(|point| point.position)
+                .collect::<Vec<_>>(),
+            routed_audio_sites,
         );
-        let close = vapor_points(&world, IVec2::ZERO, IVec2::splat(7));
+        let close = water_sources(&world, IVec2::ZERO, IVec2::splat(7)).vapor;
         assert!(!close.is_empty());
         let shared: Vec<_> = wide
+            .vapor
             .iter()
             .filter(|point| {
                 let tile = world_to_int_tile(point.position);
@@ -373,7 +421,7 @@ mod tests {
         );
         let tile = world_to_int_tile(close[0].position);
         world.set_tile(tile, TileType::Dirt);
-        let updated = vapor_points(&world, IVec2::ZERO, IVec2::splat(32));
+        let updated = water_sources(&world, IVec2::ZERO, IVec2::splat(32)).vapor;
         assert!(
             updated
                 .iter()
@@ -391,11 +439,12 @@ mod tests {
     #[test]
     fn emitter_waits_for_capacity_without_skipping_water_sources() {
         let mut app = emitter_app(TileRenderingMode::Standard);
-        let points = vapor_points(
+        let points = water_sources(
             app.world().resource::<PhysicalWorld>(),
             IVec2::splat(-16),
             IVec2::splat(15),
-        );
+        )
+        .vapor;
         let mut active = Vec::new();
         for _ in 0..MAX_ACTIVE_BURSTS - 2 {
             active.push(
@@ -435,11 +484,12 @@ mod tests {
     #[test]
     fn emitter_limits_bursts_projects_with_terrain_and_invalidates_after_edits() {
         let mut app = emitter_app(TileRenderingMode::Perspective);
-        let points = vapor_points(
+        let points = water_sources(
             app.world().resource::<PhysicalWorld>(),
             IVec2::splat(-16),
             IVec2::splat(15),
-        );
+        )
+        .vapor;
         let first = step(&mut app, 0.0);
         assert_eq!(first.len(), BURSTS_PER_INTERVAL);
         let scale = Vec2::new(1.0, TileRenderingMode::Perspective.vertical_scale());

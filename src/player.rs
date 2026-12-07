@@ -16,8 +16,9 @@ use crate::{
     },
     inventory::Inventory,
     physics,
+    sound::{LoopingSound, PlaySound, SoundAssets, SoundLocation},
     world_control::{TILE_SIZE, TileType, world_to_int_tile},
-    world_generation::{PhysicalWorld, world_is_ready},
+    world_generation::{FoliageType, PhysicalWorld, world_is_ready},
     world_rendering::{YSort, YSortOffset, water_surface_z_at},
 };
 
@@ -26,6 +27,9 @@ const PLAYER_SPRITE_CENTER_Y: f32 = PLAYER_SPRITE_SIZE.y * 0.4;
 const WADING_OFFSET: f32 = 4.0;
 const WADING_EXPOSED_FRACTION: f32 = 3.0 / 4.0;
 const WADING_TRANSITION_DISTANCE: f32 = TILE_SIZE * 0.5;
+const FOOTSTEP_SOUND: &str = "player_footstep";
+const WALK_STEP_INTERVAL: f32 = 0.32;
+const SPRINT_STEP_INTERVAL: f32 = 0.18;
 
 pub struct PlayerPlugin;
 
@@ -63,7 +67,8 @@ impl Plugin for PlayerPlugin {
             .add_systems(Update, (
                 player_camera::update_camera,
                 player_camera::zoom_camera.run_if(crate::world_editor::gameplay_keyboard_available),
-                update_running_sounds,
+                update_running_loop,
+                emit_footsteps.run_if(world_is_ready),
                 sync_player_dust_motion,
                 player_ui::update_player_health_bar,
             ))
@@ -132,6 +137,7 @@ pub struct AttackCooldown(pub Timer);
 pub fn spawn_player(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
+    mut sounds: ResMut<SoundAssets>,
     mut animations: ResMut<Assets<Animation>>,
     mut atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -185,24 +191,22 @@ pub fn spawn_player(
     sprite.custom_size = Some(PLAYER_SPRITE_SIZE);
     let submerged_sprite = sprite.clone();
 
-    // Create an entity dedicated to playing our background sounds
-    commands.spawn((
-        AudioPlayer::new(asset_server.load("sounds/forest_ambient.wav")),
-        PlaybackSettings::LOOP.with_volume(audio::Volume::Linear(0.15)),
-    ));
-
-    // Create an entity dedicated to playing our background music
-    commands.spawn((
-        AudioPlayer::new(asset_server.load("sounds/field_theme.wav")),
-        PlaybackSettings::LOOP.with_volume(audio::Volume::Linear(0.2)),
-    ));
+    for (name, volume) in [("forest_ambient", 0.15), ("field_theme", 0.2)] {
+        let mut background = commands.spawn(LoopingSound {
+            name,
+            location: SoundLocation::Global,
+        });
+        if let Some(source) = sounds.load(&asset_server, name) {
+            background.insert((
+                AudioPlayer::new(source),
+                PlaybackSettings::LOOP.with_volume(audio::Volume::Linear(volume)),
+            ));
+        }
+    }
 
     // --- Player entity ---
     let mut e = commands.spawn((
         Player,
-        AudioPlayer::new(asset_server.load("sounds/grass_running.wav")),
-        PlaybackSettings::LOOP.with_volume(audio::Volume::Linear(1.0)),
-
         SpatialListener::new(0.5),
         YSort,
         YSortOffset(-0.5),
@@ -215,6 +219,11 @@ pub fn spawn_player(
         animation_set,
         AnimationState::Locomotion,
     ));
+    if sounds.load(&asset_server, FOOTSTEP_SOUND).is_none()
+        && let Some(source) = sounds.load(&asset_server, "grass_running")
+    {
+        e.insert((AudioPlayer::new(source), PlaybackSettings::LOOP.paused()));
+    }
 
     e.insert((
         crate::graphics::particle_effects::MovementDustEmitter::default(),
@@ -257,13 +266,57 @@ pub fn spawn_player(
     spawn_player_camera(commands);
 }
 
-fn update_running_sounds(
-    player: Single<(&IsMoving, &AudioSink), With<Player>>
-) {
-    let (is_moving, sink) = player.into_inner();
+fn update_running_loop(players: Query<(&IsMoving, &AudioSink), With<Player>>) {
+    for (is_moving, sink) in &players {
+        if is_moving.0 {
+            sink.play();
+        } else {
+            sink.pause();
+        }
+    }
+}
 
-    if is_moving.0 { sink.play(); }
-    else { sink.pause(); }
+#[derive(Default)]
+struct FootstepCadence {
+    previous_position: Option<Vec2>,
+    until_next: f32,
+}
+
+fn emit_footsteps(
+    player: Single<(&Transform, &IsMoving, &IsSprinting), With<Player>>,
+    time: Res<Time>,
+    world: Res<PhysicalWorld>,
+    mut cadence: Local<FootstepCadence>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    let (transform, moving, sprinting) = player.into_inner();
+    let position = transform.translation.xy();
+    let previous_position = cadence.previous_position.replace(position);
+    if !moving.0 {
+        cadence.until_next = 0.0;
+        return;
+    }
+    cadence.until_next -= time.delta_secs();
+    if cadence.until_next > 0.0 || previous_position.is_none_or(|previous| previous == position) {
+        return;
+    }
+
+    cadence.until_next = if sprinting.0 {
+        SPRINT_STEP_INTERVAL
+    } else {
+        WALK_STEP_INTERVAL
+    };
+    sounds.write(PlaySound::new(
+        FOOTSTEP_SOUND,
+        SoundLocation::World(position),
+        0.7,
+    ));
+    if matches!(
+        world.get_foliage(world_to_int_tile(position)),
+        Some(FoliageType::TallGrass | FoliageType::DenseGrass | FoliageType::DeadGrass)
+    ) {
+        sounds.write(PlaySound::spatial("grass_rustle", position, 0.32));
+    }
 }
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]

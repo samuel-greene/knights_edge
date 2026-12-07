@@ -104,6 +104,24 @@ Bevy asset paths are relative to `assets/`, such as `textures/dense_grass/dense_
 
 Asset watching is requested in `main.rs`. Rust constants, spawn rules, and world-generation settings still require recompilation and a new session. Keep the `assets/` directory available when running or distributing a locally built binary; the current project does not embed its assets into the executable.
 
+### Sound cues
+
+Press `F2` to show sound names in-game. World sounds appear at their source, and music and global ambience appear in a list at the bottom of the screen. A one-shot label lasts about half a second. A loop stays labeled while its source is active. Red text marks a missing cue WAV, including cues that are playing a fallback clip.
+
+To add or replace a clip, save it as `assets/sounds/<cue_name>.wav` and relaunch the game. For example, `assets/sounds/player_footstep.wav` takes over from `grass_running.wav` and plays once per step. `player_attack.wav`, `item_consume.wav`, and `torch_place.wav` take over from the shared `item_pickup.wav` clip. New files require no code change for a cue that already appears in the overlay.
+
+| Ambient cue | Trigger |
+| --- | --- |
+| `deer_eat` | A deer starts foraging at a ripe berry bush |
+| `deer_startle` | A deer starts fleeing a predator |
+| `bear_roar` | A bear starts hunting |
+| `grass_rustle` | The player steps through tall, dense, or dead grass |
+| `tree_rustle` | A sword strike shakes a tree |
+| `bird_chirp` / `owl_hoot` | Occasional calls from nearby trees during the day / night |
+| `wind_gust` | A wind gust passes near the player |
+
+To add a cue to another action, write a `PlaySound` message with its name, location, and volume. Use `PlaySound::spatial` for playback that pans and attenuates from a world position, or `SoundLocation::Global` for a bottom-list entry.
+
 ## Where to make common changes
 
 | Change | Source |

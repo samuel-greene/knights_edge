@@ -7,6 +7,7 @@ use crate::{
     daycycle::DayCycle,
     physics::PhysicalTranslation,
     player::Player,
+    sound::PlaySound,
     tile_entities::{Interactable, TilePos, TriggerInteractionEvent},
     world_control::{tile_to_world, world_to_int_tile},
     world_generation::{FoliageType, PhysicalWorld, TileType},
@@ -365,6 +366,7 @@ pub fn follow_paths(
 pub fn harvest_at_destination(
     time: Res<Time>,
     day: Res<DayCycle>,
+    mode: Res<TileRenderingMode>,
     world: Res<PhysicalWorld>,
     foliage: Query<(&FoliageType, &TilePos), With<Interactable>>,
     mut creatures: Query<(
@@ -372,11 +374,13 @@ pub fn harvest_at_destination(
         &CreatureAiState,
         &PhysicalTranslation,
         &BehaviorSettings,
+        Option<&CreatureAi>,
         &mut Navigation,
     )>,
     mut interactions: MessageWriter<TriggerInteractionEvent>,
+    mut sounds: MessageWriter<PlaySound>,
 ) {
-    for (entity, state, position, settings, mut nav) in &mut creatures {
+    for (entity, state, position, settings, ai, mut nav) in &mut creatures {
         if state.activity != Activity::Scheduled(DailyTask::Forage) || !nav.remaining().is_empty() {
             nav.harvest_seconds = 0.0;
             continue;
@@ -394,7 +398,12 @@ pub fn harvest_at_destination(
             nav.clear();
             continue;
         }
+        let started = nav.harvest_seconds == 0.0 && time.delta_secs() > 0.0;
         nav.harvest_seconds += time.delta_secs();
+        if started && ai.is_some_and(|ai| ai.species == super::deer::SPECIES) {
+            let position = position.0 * Vec2::new(1.0, mode.vertical_scale());
+            sounds.write(PlaySound::spatial("deer_eat", position, 0.45));
+        }
         nav.status = format!(
             "Harvesting {:.1}/{:.2}s",
             nav.harvest_seconds, settings.harvest_seconds
@@ -506,6 +515,7 @@ mod tests {
             .init_resource::<NavigationObstacles>()
             .init_resource::<ActionNotification>()
             .add_message::<TriggerInteractionEvent>()
+            .add_message::<PlaySound>()
             .add_plugins(CreaturePlugin)
             .add_systems(
                 Update,

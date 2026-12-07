@@ -4,10 +4,11 @@ use crate::{
     foliage::BerryGrowth,
     graphics::{animations::FacingDirection, shadow::{IndependentShadow, Shadow, ShadowFor}},
     player::{AttackCooldown, Health, Player},
+    sound::{PlaySound, SoundLocation},
     tile_entities::{TilePos, Torch, spawn_torch},
     world_generation::{PhysicalWorld, TileType},
     daycycle::DayCycle,
-    world_control::world_to_int_tile,
+    world_control::{tile_to_world, world_to_int_tile},
     world_rendering::{DirtyFoliageUpdate, YSort, tile_selection::dirty_foliage_update},
 };
 
@@ -445,7 +446,7 @@ pub fn animate_ground_items(
 
 pub fn pickup_nearby_items(
     mut commands: Commands,
-    asset_server: Res<AssetServer>,
+    mut sounds: MessageWriter<PlaySound>,
     mut notification: ResMut<ActionNotification>,
     mut inventories: Query<(&Transform, &mut Inventory)>,
     mut ground_items: Query<(Entity, &Transform, &mut ItemStack, &GroundItem)>,
@@ -471,6 +472,7 @@ pub fn pickup_nearby_items(
 
             let initial_count = ground_stack.count;
             let kind = ground_stack.kind;
+            let location = SoundLocation::World(ground_transform.translation.xy());
 
             // Attempt to merge into existing incomplete stacks
             for &inv_item_entity in &inventory.items {
@@ -485,10 +487,7 @@ pub fn pickup_nearby_items(
             let absorbed = initial_count - ground_stack.count;
             if absorbed > 0 {
                 notification.notify(format!("Picked up {}x {}", absorbed, kind.name()));
-                commands.spawn((
-                    AudioPlayer::new(asset_server.load("sounds/item_pickup.wav")),
-                    PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.6)),
-                ));
+                sounds.write(PlaySound::new("item_pickup", location, 0.6));
             }
 
             // If remainder and room available, add as a new item in inventory
@@ -498,10 +497,7 @@ pub fn pickup_nearby_items(
 
                 notification.notify(format!("Picked up {}x {}", picked_up_count, kind.name()));
 
-                commands.spawn((
-                    AudioPlayer::new(asset_server.load("sounds/item_pickup.wav")),
-                    PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.6)),
-                ));
+                sounds.write(PlaySound::new("item_pickup", location, 0.6));
 
                 // Strip physical presence components
                 despawn_ground_item_shadows(&mut commands, ground_entity, &shadows);
@@ -556,6 +552,7 @@ pub fn handle_item_abilities(
     mut notification: ResMut<ActionNotification>,
     mut attack_writer: MessageWriter<AttackEvent>,
     mut eat_writer: MessageWriter<EatEvent>,
+    mut sounds: MessageWriter<PlaySound>,
     mut player_q: Query<(Entity, &Transform, &FacingDirection, &mut Health, &mut AttackCooldown, &mut Inventory), With<Player>>,
     mut item_stacks: Query<&mut ItemStack>,
     attack_abilities: Query<&AttackAbility>,
@@ -636,11 +633,10 @@ pub fn handle_item_abilities(
                     },
                 ));
 
-                // Audio feedback
-                commands.spawn((
-                    AudioPlayer::new(asset_server.load("sounds/item_pickup.wav")),
-                    PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.5)),
-                ));
+                sounds.write(
+                    PlaySound::new("player_attack", SoundLocation::World(slash_pos), 0.5)
+                        .with_fallback("item_pickup"),
+                );
 
                 // 1. Damage damageable creatures/targets within range
                 let mut hits = 0;
@@ -674,7 +670,8 @@ pub fn handle_item_abilities(
             // Food item: primary action eats it
             trigger_eat(
                 &mut commands,
-                &asset_server,
+                &mut sounds,
+                player_transform.translation.xy(),
                 &mut notification,
                 &mut eat_writer,
                 &mut player_health,
@@ -690,6 +687,7 @@ pub fn handle_item_abilities(
             trigger_place_torch(
                 &mut commands,
                 &asset_server,
+                &mut sounds,
                 &mut notification,
                 &mut inventory,
                 selected_item_entity,
@@ -707,7 +705,8 @@ pub fn handle_item_abilities(
         if let Some(eat) = has_eat {
             trigger_eat(
                 &mut commands,
-                &asset_server,
+                &mut sounds,
+                player_transform.translation.xy(),
                 &mut notification,
                 &mut eat_writer,
                 &mut player_health,
@@ -721,6 +720,7 @@ pub fn handle_item_abilities(
             trigger_place_torch(
                 &mut commands,
                 &asset_server,
+                &mut sounds,
                 &mut notification,
                 &mut inventory,
                 selected_item_entity,
@@ -795,6 +795,7 @@ fn handle_berry_seed_planting(
 fn trigger_place_torch(
     commands: &mut Commands,
     asset_server: &AssetServer,
+    sounds: &mut MessageWriter<PlaySound>,
     notification: &mut ActionNotification,
     inventory: &mut Inventory,
     item_entity: Entity,
@@ -825,17 +826,22 @@ fn trigger_place_torch(
         }
     }
 
-    commands.spawn((
-        AudioPlayer::new(asset_server.load("sounds/item_pickup.wav")),
-        PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.8)),
-    ));
+    sounds.write(
+        PlaySound::new(
+            "torch_place",
+            SoundLocation::World(tile_to_world(target_tile)),
+            0.8,
+        )
+        .with_fallback("item_pickup"),
+    );
 
     notification.notify("Placed Torch! ('E' to toggle)");
 }
 
 fn trigger_eat(
     commands: &mut Commands,
-    asset_server: &AssetServer,
+    sounds: &mut MessageWriter<PlaySound>,
+    player_pos: Vec2,
     notification: &mut ActionNotification,
     eat_writer: &mut MessageWriter<EatEvent>,
     player_health: &mut Health,
@@ -863,10 +869,10 @@ fn trigger_eat(
         commands.entity(item_entity).despawn();
     }
 
-    commands.spawn((
-        AudioPlayer::new(asset_server.load("sounds/item_pickup.wav")),
-        PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(1.0)),
-    ));
+    sounds.write(
+        PlaySound::new("item_consume", SoundLocation::World(player_pos), 1.0)
+            .with_fallback("item_pickup"),
+    );
 
     eat_writer.write(EatEvent {
         consumer: player_entity,

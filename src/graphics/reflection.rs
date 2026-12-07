@@ -45,6 +45,11 @@ pub struct WaterReflectionMaterial {
     #[texture(3)]
     #[sampler(4)]
     pub texture: Handle<Image>,
+    #[texture(5, sample_type = "float", filterable = false)]
+    pub water_mask: Option<Handle<Image>>,
+    // Clipped rectangle in water atlas pixels. A zero extent skips masking.
+    #[uniform(6)]
+    pub mask_rect: Vec4,
 }
 
 /// Clips a reflected sprite into water-tile-sized pieces. This is what prevents a
@@ -102,7 +107,7 @@ pub fn water_reflection_segments(
 
 impl Material2d for WaterReflectionMaterial {
     fn fragment_shader() -> ShaderRef {
-        "shaders/water_reflection.wgsl".into()
+        "embedded://knights_edge_2/graphics/water_reflection.wgsl".into()
     }
 
     fn alpha_mode(&self) -> AlphaMode2d {
@@ -215,6 +220,8 @@ pub fn update_player_water_reflection(
                         atlas: atlas_uv,
                         source_uv: segment.source_uv,
                         texture: sprite.image.clone(),
+                        water_mask: None,
+                        mask_rect: Vec4::ZERO,
                     })),
                     segment_transform(segment),
                 ))

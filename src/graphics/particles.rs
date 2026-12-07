@@ -5,7 +5,11 @@
 use bevy::prelude::*;
 
 use crate::{
-    graphics::weather::WeatherState, player::Player, world_generation::FoliageType,
+    daycycle::DayCycle,
+    graphics::weather::WeatherState,
+    player::Player,
+    sound::{PlaySound, SoundLocation},
+    world_generation::FoliageType,
     world_rendering::YSort,
 };
 
@@ -17,6 +21,7 @@ const MAX_RAIN_SPLASHES: usize = 36;
 #[derive(Resource, Default)]
 pub struct ParticleEmission {
     leaf_timer: f32,
+    bird_call_timer: f32,
     wind_timer: f32,
     splash_timer: f32,
 }
@@ -61,11 +66,13 @@ pub fn emit_ambient_particles(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     time: Res<Time>,
+    day: Res<DayCycle>,
     mut emission: ResMut<ParticleEmission>,
     players: Query<&Transform, With<Player>>,
     foliage: Query<(&Transform, &FoliageType)>,
     leaves: Query<(), With<FallingLeaf>>,
     wind_lines: Query<(), With<WindLine>>,
+    mut sounds: MessageWriter<PlaySound>,
 ) {
     let Some(player) = players.iter().next() else {
         return;
@@ -73,6 +80,7 @@ pub fn emit_ambient_particles(
     let player_position = player.translation.xy();
     emission.leaf_timer += time.delta_secs();
     emission.wind_timer += time.delta_secs();
+    emission.bird_call_timer += time.delta_secs();
 
     if emission.leaf_timer >= 0.32 && leaves.iter().count() < MAX_LEAVES {
         emission.leaf_timer = 0.0;
@@ -94,6 +102,19 @@ pub fn emit_ambient_particles(
             return;
         }
         let tree = nearby_trees[(rand::random::<u32>() as usize) % nearby_trees.len()];
+        if emission.bird_call_timer >= 6.0 {
+            emission.bird_call_timer = 0.0;
+            let name = if (0.25..0.8).contains(&day.current_time) {
+                "bird_chirp"
+            } else {
+                "owl_hoot"
+            };
+            sounds.write(PlaySound::spatial(
+                name,
+                tree.translation.xy() + Vec2::Y * 32.0,
+                0.45,
+            ));
+        }
         let leaf_paths = [
             "textures/particles/leaf_green.png",
             "textures/particles/leaf_yellow.png",
@@ -137,6 +158,7 @@ pub fn emit_ambient_particles(
 
     if emission.wind_timer >= 1.1 && wind_lines.iter().count() < MAX_WIND_LINES {
         emission.wind_timer = 0.0;
+        sounds.write(PlaySound::new("wind_gust", SoundLocation::Global, 0.2));
         let position = around_player(player_position) + Vec2::new(-PARTICLE_RADIUS.x * 0.5, 0.0);
         commands.spawn((
             WindLine {

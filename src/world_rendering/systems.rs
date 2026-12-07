@@ -2,6 +2,7 @@ use bevy::{asset::RenderAssetUsages, mesh::Indices, prelude::*, sprite::Anchor};
 use bevy_ecs_tilemap::prelude::*;
 // use bevy_light_2d::prelude::*;
 use super::*;
+use super::foliage_reflection::FoliageReflectionSource;
 use crate::{
     assets::load_random_from_asset_dir,
     daycycle::DayCycle,
@@ -218,7 +219,7 @@ pub fn render_chunk_requests(
                 water_map,
                 water_storage,
                 Some(water_material),
-                "tilesets/water_tile_set_masked.png".to_string(),
+                WATER_MASK_ATLAS.to_string(),
                 WATER_SURFACE_Z,
             ),
             (
@@ -300,7 +301,7 @@ pub(super) fn spawn_painted_water_tilemaps(
                 map,
                 storage,
                 Some(material.clone()),
-                "tilesets/water_tile_set_masked.png".into(),
+                WATER_MASK_ATLAS.into(),
                 PAINTED_WATER_SURFACE_Z,
             )],
             *mode,
@@ -645,6 +646,7 @@ fn spawn_foliage(
             foliage_entity.insert((
                 FoliageTilePos(global_tile_pos),
                 Sprite::from_image(berry_sprite(asset_server, growth.sprite_index(day))),
+                FoliageReflectionSource::default(),
                 Anchor::BOTTOM_CENTER,
                 Transform::from_translation(center.extend(y_sort_z(center))),
                 YSortOffset(0.0),
@@ -775,31 +777,35 @@ fn spawn_foliage(
         .clone();
 
     // 2. Get or Create the Material based on the texture path
+    let texture = asset_server.load(&path);
     let material_handle = if fades_near_player {
         // Alpha is per material, so fadeable foliage needs its own material instead
         // of sharing the cached one with every instance of the same texture.
         sway_materials.add(GrassSwayMaterial {
             params: Vec4::new(sway_speed, sway_intensity, sway_phase, 1.0),
             hit_bend: 0.0,
-            texture: asset_server.load(&path),
+            texture: texture.clone(),
         })
     } else {
         foliage_cache
             .materials
             .entry(path.clone())
             .or_insert_with(|| {
-                let texture = asset_server.load(&path);
                 sway_materials.add(GrassSwayMaterial {
                     params: Vec4::new(sway_speed, sway_intensity, sway_phase, 1.0),
                     hit_bend: 0.0,
-                    texture,
+                    texture: texture.clone(),
                 })
             })
             .clone()
     };
 
     // 3. Attach handles to the entity
-    foliage_entity.insert((Mesh2d(mesh_handle), MeshMaterial2d(material_handle)));
+    foliage_entity.insert((
+        Mesh2d(mesh_handle),
+        MeshMaterial2d(material_handle),
+        FoliageReflectionSource::mesh(size, texture),
+    ));
 
     let foliage_entity_id = foliage_entity.id();
     drop(foliage_entity);
@@ -1099,6 +1105,73 @@ mod terrain_tests {
                     .chain(),
             );
         app
+    }
+
+    #[test]
+    fn foliage_reflections_follow_the_water_atlas_across_chunk_edges() {
+        use crate::graphics::reflection::{WaterReflection, WaterReflectionMaterial};
+
+        let mut physical = PhysicalWorld::default();
+        for chunk in [IVec2::NEG_X, IVec2::ZERO] {
+            physical.insert_chunk(
+                chunk,
+                Chunk {
+                    elevation: [[0; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                    tiles: [[TileType::Grass; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                    foliage: [[None; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                    biome: [[BiomeType::Plains; CHUNK_SIZE_USIZE]; CHUNK_SIZE_USIZE],
+                },
+            );
+        }
+        let wet_tile = IVec2::new(-1, 2);
+        let shore_tree = IVec2::new(0, 3);
+        let dry_tree = IVec2::new(6, 6);
+        physical.set_tile(wet_tile, TileType::Water);
+        physical.set_foliage(shore_tree, FoliageType::OakTree);
+        physical.set_foliage(dry_tree, FoliageType::OakTree);
+
+        let mut app = terrain_render_app(physical);
+        app.init_asset::<WaterReflectionMaterial>().add_systems(
+            PostUpdate,
+            super::super::foliage_reflection::update_foliage_reflections,
+        );
+        for chunk in [IVec2::NEG_X, IVec2::ZERO] {
+            app.world_mut().write_message(RenderChunkRequest(chunk));
+        }
+        app.update();
+
+        let world = app.world();
+        let rendered = &world.resource::<RenderWorld>().chunks;
+        let trees = &rendered[&IVec2::ZERO].foliage;
+        let texture = world
+            .get::<TilemapTexture>(rendered[&IVec2::NEG_X].water_map)
+            .unwrap();
+        let TilemapTexture::Single(water_atlas) = texture else {
+            panic!("the water tilemap should use a single atlas");
+        };
+        let parent = world.get::<Transform>(trees[&shore_tree]).unwrap();
+        assert!(world.get::<Children>(trees[&dry_tree]).is_none());
+        let pieces = world.get::<Children>(trees[&shore_tree]).unwrap().to_vec();
+        let materials = world.resource::<Assets<WaterReflectionMaterial>>();
+        assert!(pieces.iter().copied().any(|piece| {
+            let transform = world.get::<Transform>(piece).unwrap();
+            let material = world
+                .get::<MeshMaterial2d<WaterReflectionMaterial>>(piece)
+                .unwrap();
+            let material = materials.get(&material.0).unwrap();
+            world.get::<WaterReflection>(piece).is_some()
+                && parent.translation + transform.translation
+                    == Vec3::new(0.0, 32.0, WATER_REFLECTION_Z)
+                && material.water_mask.as_ref() == Some(water_atlas)
+                && material.mask_rect == Vec4::new(48.0, 48.0, 16.0, 16.0)
+        }));
+
+        app.world_mut()
+            .resource_mut::<PhysicalWorld>()
+            .set_tile(wet_tile, TileType::Grass);
+        app.world_mut().write_message(DirtyTileUpdate(wet_tile));
+        app.update();
+        assert!(pieces.iter().all(|&piece| app.world().get_entity(piece).is_err()));
     }
 
     #[test]

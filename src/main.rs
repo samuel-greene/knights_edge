@@ -20,6 +20,7 @@ mod minimap;
 mod daycycle;
 mod creatures;
 mod common;
+mod sound;
 
 use graphics::*;
 
@@ -69,6 +70,6 @@ fn main() {
             creatures::CreaturePlugin,
             creatures::CreatureWorldPlugin
         ))
-        .add_plugins(world_editor::WorldEditorPlugin)
+        .add_plugins((world_editor::WorldEditorPlugin, sound::SoundPlugin))
         .run();
 }

@@ -23,6 +23,7 @@ pub struct GraphicsPlugin;
 
 impl Plugin for GraphicsPlugin {
     fn build(&self, app: &mut App) {
+        bevy::asset::embedded_asset!(app, "graphics/water_reflection.wgsl");
         app
         .add_plugins(particle_effects::ParticleEffectsPlugin)
         .insert_resource(WeatherState::Clear)
@@ -39,7 +40,7 @@ impl Plugin for GraphicsPlugin {
             update_weather_time,
             follow_player,
             update_weather_state,
-            emit_ambient_particles,
+            emit_ambient_particles.after(crate::daycycle::update_day_cycle),
             emit_rain_splashes,
             animate_weather_particles,
         ))

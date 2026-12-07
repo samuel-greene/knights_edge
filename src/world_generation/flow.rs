@@ -56,13 +56,20 @@ impl PhysicalWorld {
     }
 
     /// Keep an existing downstream channel's direction when a tributary joins.
-    pub(super) fn seed_river_flow(&mut self, tile: IVec2, direction: Vec2) {
+    pub(crate) fn seed_river_flow(&mut self, tile: IVec2, direction: Vec2) {
         if self.get_tile(tile) == Some(TileType::Water) && direction.is_finite() {
             self.river_flow
                 .entry(tile)
                 .or_insert(direction.normalize_or_zero());
             self.invalidate_water_flow(tile.div_euclid(IVec2::splat(CHUNK_SIZE as i32)));
         }
+    }
+
+    /// Routed water has a current assigned during river and lake generation.
+    pub(crate) fn has_routed_water_flow(&self, tile: IVec2) -> bool {
+        self.river_flow
+            .get(&tile)
+            .is_some_and(|flow| *flow != Vec2::ZERO)
     }
 
     /// Bottom-left, bottom-right / top-left, top-right, matching the shader.

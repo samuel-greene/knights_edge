@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use crate::{
     graphics::sway::GrassSwayMaterial,
     inventory::{AttackEvent, ItemStack, ItemType},
+    sound::PlaySound,
     world_generation::FoliageType,
 };
 
@@ -21,6 +22,7 @@ pub fn shake_trees_on_sword_hit(
     mut attacks: MessageReader<AttackEvent>,
     items: Query<&ItemStack>,
     trees: Query<(Entity, &Transform, &FoliageType), With<MeshMaterial2d<GrassSwayMaterial>>>,
+    mut sounds: MessageWriter<PlaySound>,
 ) {
     for attack in attacks.read() {
         if !items
@@ -50,6 +52,7 @@ pub fn shake_trees_on_sword_hit(
                 elapsed: 0.0,
                 direction: if attack.direction.x < 0.0 { -1.0 } else { 1.0 },
             });
+            sounds.write(PlaySound::spatial("tree_rustle", transform.translation.xy(), 0.45));
         }
     }
 }

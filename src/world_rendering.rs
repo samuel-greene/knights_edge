@@ -1,6 +1,7 @@
-use bevy::{prelude::*, render::render_resource::*, shader::ShaderRef};
+use bevy::{prelude::*, render::render_resource::*, shader::ShaderRef, transform::TransformSystems};
 use bevy_ecs_tilemap::prelude::*;
 
+mod foliage_reflection;
 pub mod systems;
 pub mod tile_selection;
 mod water;
@@ -13,6 +14,7 @@ pub const TERRAIN_FLOOR_Z: i32 =
 pub const WATER_SURFACE_Z: i32 = TERRAIN_FLOOR_Z + 3;
 pub const WATER_REFLECTION_Z: f32 = WATER_SURFACE_Z as f32 + 0.5;
 const PAINTED_WATER_SURFACE_Z: i32 = TERRAIN_FLOOR_Z + 10;
+const WATER_MASK_ATLAS: &str = "tilesets/water_tile_set_masked.png";
 
 pub(crate) fn water_surface_z_at(
     world: &crate::world_generation::PhysicalWorld,
@@ -90,6 +92,10 @@ impl Plugin for WorldRenderingPlugin {
                     .chain()
                     .after(crate::player::player_camera::zoom_camera)
                     .after(crate::world_generation::WorldGenerationSet),
+            )
+            .add_systems(
+                PostUpdate,
+                foliage_reflection::update_foliage_reflections.before(TransformSystems::Propagate),
             );
     }
 }

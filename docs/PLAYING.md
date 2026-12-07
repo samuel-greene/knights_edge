@@ -69,7 +69,7 @@ The minimap shows nearby terrain, water depth, and the player marker. Vegetation
 | Input | Diagnostic behavior |
 | --- | --- |
 | `F1` | Normal display; hide diagnostic panels |
-| `F2` | FPS and player/world diagnostics |
+| `F2` | FPS, player/world diagnostics, and sound cue labels |
 | `F3` | Developer display, including a frame-time graph |
 | `F3`, then `1` or numpad `1` | World-generation and biome map |
 | `F3`, then `2` or numpad `2` | Z-layer view |

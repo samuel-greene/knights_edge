@@ -31,8 +31,16 @@ const DUAL_GRID_LOOKUP: [u32; 16] = [
 
 /// The fully filled stone tile is used for the permanent floor, without masks.
 pub(super) const FULL_TILE_TEXTURE: u32 = DUAL_GRID_LOOKUP[15];
+pub(super) const EMPTY_TILE_TEXTURE: u32 = DUAL_GRID_LOOKUP[0];
 
 pub(super) const DUAL_GRID_OFFSETS: [IVec2; 4] = [IVec2::ZERO, IVec2::X, IVec2::Y, IVec2::ONE];
+
+pub(super) fn dual_grid_index(samples: [Option<TileType>; 4], layer: TileType) -> u32 {
+    let mask = samples.into_iter().enumerate().fold(0, |mask, (index, tile)| {
+        mask | (usize::from(tile == Some(layer)) << index)
+    });
+    DUAL_GRID_LOOKUP[mask]
+}
 
 pub fn update_dual_grid_tiles(
     physical_world: Res<PhysicalWorld>,
@@ -104,18 +112,13 @@ pub fn update_dual_grid_tiles(
             } else {
                 ground
             };
-            let mask = samples
-                .into_iter()
-                .enumerate()
-                .fold(0, |mask, (index, tile)| {
-                    mask | (usize::from(tile == Some(layer_type)) << index)
-                });
+            let index = dual_grid_index(samples, layer_type);
 
             if let Some(tile_entity) = storage.get(&local_pos) {
                 if let Ok((mut tex, mut visible)) = texture_query.get_mut(tile_entity) {
-                    tex.0 = DUAL_GRID_LOOKUP[mask];
+                    tex.0 = index;
                     // Empty layers need no geometry or transparent fragment work.
-                    visible.0 = mask != 0;
+                    visible.0 = index != EMPTY_TILE_TEXTURE;
                 }
             }
         }
