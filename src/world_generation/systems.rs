@@ -1,7 +1,7 @@
 use super::archipelago::{Archipelago, Island, IslandClimate};
 use super::elevation::ElevationSmoothing;
 use crate::{
-    noise::{WorldNoiseFunctions, white_noise_2d},
+    noise::{WORLD_SEED, WorldNoiseFunctions, white_noise_2d},
     tile_entities::spawn_torch,
     world_generation::{
         BiomeType, CHUNK_SIZE, CHUNK_SIZE_USIZE, Chunk, FoliageType, GeneratedChunkEntities,
@@ -12,6 +12,7 @@ use crate::{
     },
 };
 use bevy::prelude::*;
+use fastnoise_lite::FastNoiseLite;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Elevation at the waterline. Tiles at or below this value become ocean.
@@ -35,8 +36,16 @@ const RIVER_MEANDER_WAVELENGTH: f32 = 170.0;
 const RIVER_VALLEY_SEARCH_RADIUS: i32 = 24;
 /// River width at its highland source, in tiles.
 const RIVER_SOURCE_WIDTH: i32 = 1;
-/// Banks at or below this elevation are sandy; higher banks are rocky.
-const RIVER_SAND_BANK_ELEVATION: i32 = 1;
+const RIVER_BANK_OFFSETS: [IVec2; 8] = [
+    IVec2::new(-1, -1),
+    IVec2::NEG_Y,
+    IVec2::new(1, -1),
+    IVec2::NEG_X,
+    IVec2::X,
+    IVec2::new(-1, 1),
+    IVec2::Y,
+    IVec2::ONE,
+];
 
 /// Saved centerline geometry lets each tributary reuse the downstream
 /// route through bends and earlier confluences without tracing a new river.
@@ -756,30 +765,26 @@ fn river_cross_section(path: &[IVec2], index: usize) -> (Vec2, IVec2) {
     (flow.as_vec2().normalize_or_zero(), bank)
 }
 
-/// Paint the immediate non-water ring around a river. Sea-level banks are
-/// sandy while inland banks are rocky, and vegetation is cleared from both.
+/// Clear foliage from the riverbanks and paint them in patches of stone and grass.
 pub(super) fn paint_river_banks(world: &mut PhysicalWorld, river_tiles: &HashMap<IVec2, Vec2>) {
+    let mut bank_noise = FastNoiseLite::with_seed(WORLD_SEED);
+    bank_noise.set_frequency(Some(0.18));
     for &river_tile in river_tiles.keys() {
-        for y in -1..=1 {
-            for x in -1..=1 {
-                let bank_tile = river_tile + IVec2::new(x, y);
-                if river_tiles.contains_key(&bank_tile)
-                    || world.get_tile(bank_tile) == Some(TileType::Water)
-                {
-                    continue;
-                }
-                let Some(elevation) = world.get_elevation(bank_tile) else {
-                    continue;
-                };
-
-                let bank_type = if elevation <= RIVER_SAND_BANK_ELEVATION {
-                    TileType::Sand
-                } else {
-                    TileType::Stone
-                };
-                world.set_tile(bank_tile, bank_type);
-                world.remove_foliage(bank_tile);
+        if world.get_biome(river_tile) != Some(BiomeType::River) {
+            continue;
+        }
+        for offset in RIVER_BANK_OFFSETS {
+            let bank_tile = river_tile + offset;
+            if matches!(world.get_tile(bank_tile), None | Some(TileType::Water)) {
+                continue;
             }
+            let bank_type = if bank_noise.get_noise_2d(bank_tile.x as f32, bank_tile.y as f32) > 0.0 {
+                TileType::Stone
+            } else {
+                TileType::Grass
+            };
+            world.set_tile(bank_tile, bank_type);
+            world.remove_foliage(bank_tile);
         }
     }
 }
@@ -809,16 +814,26 @@ fn populate_chunk(
                     continue;
                 }
                 let foliage_noise = white_noise_2d(position.x, position.y);
-                if chunk.biome[y][x] == BiomeType::Forest
+                let should_spawn_torch = chunk.biome[y][x] == BiomeType::Forest
                     && chunk.tiles[y][x] == TileType::Grass
                     && foliage_noise > 0.79
-                    && foliage_noise <= 0.80
+                    && foliage_noise <= 0.80;
+                if !should_spawn_torch
+                    && white_noise_2d(position.x.wrapping_add(641), position.y.wrapping_sub(389))
+                        <= 0.92
                 {
+                    continue;
+                }
+                if RIVER_BANK_OFFSETS
+                    .into_iter()
+                    .any(|offset| world.river_flow.contains_key(&(position + offset)))
+                {
+                    continue;
+                }
+                if should_spawn_torch {
                     let torch = spawn_torch(commands, position, false, asset_server);
                     generated_entities.entities.entry(chunk_coord).or_default().push(torch);
-                } else if white_noise_2d(position.x.wrapping_add(641), position.y.wrapping_sub(389))
-                    > 0.92
-                {
+                } else {
                     chunk.foliage[y][x] = Some(FoliageType::BerryBush);
                 }
             }
@@ -1030,6 +1045,29 @@ mod tests {
     }
 
     #[test]
+    fn river_banks_split_between_stone_and_grass() {
+        let mut world = flat_river_world();
+        let path: Vec<_> = (-60..=60).map(|x| IVec2::new(x, 0)).collect();
+        carve_river_channel(&mut world, &path, RIVER_SOURCE_WIDTH);
+
+        let mut stone_count = 0;
+        let mut grass_count = 0;
+        for bank in path
+            .into_iter()
+            .flat_map(|tile| [tile + IVec2::Y, tile - IVec2::Y])
+        {
+            match world.get_tile(bank) {
+                Some(TileType::Stone) => stone_count += 1,
+                Some(TileType::Grass) => grass_count += 1,
+                other => panic!("unexpected riverbank tile at {bank}: {other:?}"),
+            }
+            assert_eq!(world.get_foliage(bank), None);
+        }
+        let stone_percent = 100.0 * stone_count as f32 / (stone_count + grass_count) as f32;
+        assert!((40.0..=60.0).contains(&stone_percent), "stone coverage was {stone_percent:.1}%");
+    }
+
+    #[test]
     fn river_and_lake_biomes_preserve_ocean_at_their_outlet() {
         let mut world = flat_river_world();
         let source_x = (-64..=-40)
@@ -1041,7 +1079,11 @@ mod tests {
             world.set_tile(ocean, TileType::Water);
             world.set_biome(ocean, BiomeType::Ocean);
         }
+        let beach = IVec2::new(97, 0);
+        world.set_tile(beach, TileType::Sand);
+        world.set_biome(beach, BiomeType::Beach);
         assert!(carve_river_channel(&mut world, &path, 3));
+        assert_eq!(world.get_tile(beach), Some(TileType::Sand));
         assert!(
             world.river_flow.keys().any(|tile| tile.y.abs() > 5),
             "the test must include a lake basin wider than the channel"

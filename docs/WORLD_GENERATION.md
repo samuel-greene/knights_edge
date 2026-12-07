@@ -98,7 +98,7 @@ Carving stitches diagonal channel steps into face-connected water. Some interior
 
 When a new river meets an older one, the new branch ends at the contact. Saved centerline nodes and tile ownership identify the receiving route. The resulting width is the sum of the two incoming widths. Each tributary adds its width along the entire downstream route, following saved bends and earlier confluences. Upstream branches retain their widths, and existing water keeps its seeded current. Lake basins remain broader than their connecting channels.
 
-Banks are cleared of foliage. Low banks become sand and higher banks become stone. Interactive props spawn afterward, so bushes and torches are not generated on the cleared river footprint.
+Riverbanks are cleared of foliage. Seeded terrain noise gives roughly half of the bank tiles to stone, with grass across the rest. Generated bushes and torches stay off the cleared banks.
 
 ## Water flow
 
